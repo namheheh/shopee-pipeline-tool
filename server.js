@@ -1583,6 +1583,18 @@ function buildDeepdivePrompt(seed, n) {
     'Give about ' + n + ' keywords in total. English only, no explanations, no intro, no conclusion.';
 }
 
+// PROMPT RIÊNG XIN TỪ KHÓA (bản 2026.12.10-12): câu hỏi gửi TỪ tab
+// 🔑 Từ khóa của popup (chip preset hoặc gõ tự do ở khung hỏi mới)
+// được bọc trong mẫu này trước khi gửi Muse — tab 💬 Chat vẫn gửi
+// nguyên văn. Lịch sử chat vẫn lưu/hiện câu GỐC (displayPrompt), bản
+// đã bọc chỉ nằm ở job.prompt (prompt gửi đi) — cùng cơ chế với Form
+// trả lời mặc định; nếu form mặc định đang bật, nó được nối SAU bản
+// bọc này (xem chỗ dựng fullPrompt ở endpoint enqueue).
+function buildKeywordAskPrompt(userText) {
+  return 'Bạn là chuyên gia nghiên cứu từ khóa cho Shopee Singapore (shopee.sg). Yêu cầu của tôi: "' + userText + '"\n\n' +
+    'Hãy trả lời CHỈ bằng danh sách từ khóa dạng đánh số, mỗi dòng đúng 1 từ khóa tìm kiếm như người mua ở Singapore thường gõ (ưu tiên tiếng Anh, có thể kèm tiếng Việt nếu phổ biến), không giải thích, không thêm bất kỳ chữ nào ngoài danh sách. Nếu yêu cầu có nêu số lượng thì trả đúng số lượng đó; nếu không nêu thì trả 30 từ khóa.';
+}
+
 // ------------------- QUẢN LÝ TIẾN TRÌNH MUSE2API (tự chạy ngầm) -------------------
 // Demo tự tìm Muse2API trên máy người dùng và spawn nó chạy ngầm:
 //  - Thứ tự tìm: thư mục con "muse2api/" trong thư mục demo -> thư mục
@@ -3187,14 +3199,21 @@ var server = http.createServer(async function (req, res) {
         if (original.length > 4000) original = original.slice(0, 4000);
         displayText = original;
       }
+      // PROMPT RIÊNG XIN TỪ KHÓA (bản 2026.12.10-12): chỉ áp dụng khi
+      // client gửi kèm wrap:'keywords' — đường gửi TỪ tab 🔑 Từ khóa.
+      // Bọc TRƯỚC; Form trả lời mặc định (nếu bật) vẫn nối SAU như cơ
+      // chế cũ. displayPrompt/lịch sử vẫn là câu GỐC của người dùng.
+      var fullPrompt = original;
+      if (jobType !== 'deepdive' && eb.wrap === 'keywords') {
+        fullPrompt = buildKeywordAskPrompt(original);
+      }
       // FORM TRẢ LỜI MẶC ĐỊNH: khi bật, đoạn form được nối vào cuối prompt
       // GỬI ĐI (job.prompt — gửi nguyên văn tới Muse2API), áp dụng cho cả
       // chat thường LẪN job đào sâu. Lịch sử chat chỉ lưu/hiện prompt GỐC
       // (displayPrompt) cho gọn.
-      var fullPrompt = original;
       var rf = bridge.replyForm;
       if (rf && rf.enabled && String(rf.text || '').trim()) {
-        fullPrompt = original + '\n\n' + String(rf.text).trim();
+        fullPrompt = fullPrompt + '\n\n' + String(rf.text).trim();
       }
       var job = {
         id: genJobId(), prompt: fullPrompt, displayPrompt: displayText,

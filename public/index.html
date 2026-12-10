@@ -358,8 +358,23 @@
   <div class="cpane" id="cpane-kw">
     <div class="claude-scroll">
       <div class="tpl-block" style="margin-top:0">
+        <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">💬 Hỏi xin từ khóa</div>
+        <div class="preset-row" style="margin-top:0; margin-bottom:8px">
+          <button type="button" data-preset="household">✨ Xin 30 từ khoá Gia dụng SG</button>
+          <button type="button" data-preset="electrical">⚡ Xin 30 từ khoá Thiết bị điện SG</button>
+          <button type="button" data-preset="beauty">💄 Xin 30 từ khoá Mỹ phẩm SG</button>
+          <button type="button" data-preset="mombaby">👶 Xin 30 từ khoá Mẹ &amp; Bé SG</button>
+          <span id="kwCustomPresets" style="display:contents"></span>
+        </div>
+        <div class="dd-row">
+          <input id="kwAskInput" placeholder="Hoặc tự gõ câu hỏi xin từ khóa…" style="flex:1; min-width:150px">
+          <button class="btn-run btn-small" id="btnKwAsk" type="button">Gửi</button>
+        </div>
+        <div class="muted" id="kwAskMsg" style="min-height:16px; margin-top:6px"></div>
+      </div>
+      <div class="tpl-block">
         <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">🔍 Đào sâu từ khóa</div>
-        <div class="muted" style="margin-bottom:8px">Từ <b>1 từ khóa gốc</b>, nhờ Muse mở rộng thành list từ khóa <b>liên quan / long-tail</b> theo nhóm chủ đề để có thêm từ khóa đem đi cào. Lưu ý: đây là list do Muse nghĩ ra theo hiểu biết của nó — <b>không phải dữ liệu lượt tìm kiếm thật của Shopee</b>; từ nào cào ra sản phẩm/hoa hồng hay không thì phải cào thử mới biết.</div>
+        <div class="muted" style="margin-bottom:8px">Mở rộng 1 từ khóa gốc thành list liên quan/long-tail. List do Muse gợi ý — <b>không phải lượt tìm kiếm thật của Shopee</b>.</div>
         <div class="dd-row">
           <input id="ddSeed" placeholder="Từ khóa gốc — VD: steam mop" style="flex:1; min-width:150px">
           <input id="ddCount" type="number" min="5" max="100" step="1" value="30" title="Số lượng từ khóa mong muốn" style="width:84px">
@@ -367,7 +382,7 @@
         </div>
         <div class="muted" id="ddMsg" style="min-height:16px; margin-top:6px"></div>
       </div>
-      <div id="claudeKwList"><div class="empty-note">Chưa có từ khóa nào được trích — hãy chat xin từ khóa ở tab 💬 Chat hoặc dùng Đào sâu ở trên; các khối từ khóa sẽ gom về đây.</div></div>
+      <div id="claudeKwList"><div class="empty-note">Chưa có từ khóa nào — hỏi xin ở khung trên hoặc dùng Đào sâu.</div></div>
     </div>
   </div>
   <div class="cpane" id="cpane-tools">
@@ -388,7 +403,7 @@
         <details id="m2aAdvanced" style="margin-top:10px">
           <summary style="cursor:pointer; font-size:12.5px; color:#aeb8c4">⚙ Cài đặt nâng cao (địa chỉ / API key / thư mục Muse2API)</summary>
           <div style="margin-top:8px">
-            <div class="muted" style="margin-bottom:8px">Bình thường <b>KHÔNG cần đụng vào mục này</b>: demo <b>tự chạy Muse2API ngầm</b> và <b>tự sinh API key</b> cho nó. Chỉ mở khi cần trỏ sang Muse2API ở địa chỉ khác, dùng key thủ công, hoặc chỉ định thư mục Muse2API đặt ở chỗ khác (mặc định demo tự tìm thư mục con <code>muse2api/</code> ngay trong thư mục demo, rồi tới thư mục <code>muse2api/</code> ngang cấp với thư mục demo).</div>
+            <div class="muted" style="margin-bottom:8px">Chỉ mở khi cần đổi địa chỉ, key thủ công hoặc thư mục Muse2API.</div>
             <div class="muted" style="margin-bottom:4px">Địa chỉ Muse2API:</div>
             <input id="m2aBase" placeholder="http://localhost:18610" autocomplete="off">
             <div class="muted" style="margin:8px 0 4px">API key Muse2API (để trống = demo tự quản key):</div>
@@ -404,24 +419,17 @@
           </div>
         </details>
       </div>
-      <p class="hint">Xin từ khoá theo ngành từ Muse rồi <b>đẩy thẳng sang ô từ khóa của luồng</b> để cào.
-        Cơ chế: demo <b>tự TẢI (lần đầu) và tự chạy Muse2API ngầm</b> trên máy bạn — chạy ở <b>chế độ dịch vụ
-        nền, không mở cửa sổ Studio</b> (từ bản 2026.12.10-9), API key do demo tự lo và <b>đồng bộ chung
-        qua file .env của Muse2API</b> (bạn không cần tải app, mở app hay dán key) — rồi gửi prompt tới đó
-        và nhận câu trả lời về; Muse2API tự xử lý phiên trình duyệt/tài khoản Muse của nó. Việc tay duy nhất
-        còn lại: <b>đăng nhập tài khoản Muse 1 lần</b> trong trang quản trị Muse2API (nút 🌐 ở trên).
-        Demo đóng lại thì Muse2API vẫn chạy ngầm tiếp.</p>
       <div class="tpl-block">
         <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-bottom:6px">
           <input type="checkbox" id="replyFormEnabled" style="width:auto; margin:0"> Form trả lời mặc định — đang <span id="replyFormState">tắt</span>
         </label>
         <textarea id="replyFormText" rows="2" placeholder="VD: Trả lời dạng danh sách đánh số, tiếng Anh, không giải thích thêm."></textarea>
-        <div class="muted" style="margin-top:5px">Khi bật, đoạn form này được <b>tự nối vào cuối MỌI prompt gửi đi</b> (gõ tay hay bấm nút mẫu). Lịch sử chat chỉ hiện prompt gốc của bạn cho gọn — Muse vẫn nhận đủ cả phần form. Form được lưu bền trên máy này.</div>
+        <div class="muted" style="margin-top:5px">Tự nối vào cuối mọi prompt gửi đi; lịch sử chỉ hiện prompt gốc.</div>
         <div class="muted" id="replyFormMsg" style="min-height:16px"></div>
       </div>
       <div class="tpl-block">
         <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">＋ Câu hỏi mẫu của bạn</div>
-        <div class="muted" style="margin-bottom:8px">Tự thêm nút mẫu riêng: nhập <b>nhãn nút</b> + <b>nội dung câu hỏi đầy đủ</b> rồi bấm Thêm — nút mới hiện ngay cùng hàng với 4 nút có sẵn (4 nút có sẵn là cố định, không sửa/xóa được). Mẫu của bạn có nút ✎ sửa và × xóa nhỏ bên cạnh, được lưu bền trên máy này.</div>
+        <div class="muted" style="margin-bottom:8px">Nút mới hiện cùng hàng với 4 nút có sẵn; mẫu của bạn sửa/xoá được, lưu bền trên máy này.</div>
         <input id="tplLabel" placeholder="Nhãn nút — VD: Xin 30 từ khoá Đồ chơi SG">
         <textarea id="tplPrompt" rows="2" placeholder="Nội dung câu hỏi đầy đủ sẽ gửi cho Muse — VD: Give me a numbered list of 30 toy keywords on Shopee Singapore (English only, no explanation)" style="margin-top:8px"></textarea>
         <div class="btns" style="margin-top:8px">
@@ -432,7 +440,7 @@
       </div>
       <div class="btns" style="margin-top:12px; border-top:1px solid #2d3646; padding-top:12px">
         <button class="btn-reset btn-small" id="btnClaudeClear" type="button">🗑 Xóa lịch sử chat</button>
-        <span class="muted">Xóa lịch sử + các job đã xong; prompt đang chờ/đang chạy trong hàng đợi vẫn giữ nguyên.</span>
+        <span class="muted">Chỉ xoá lịch sử + job đã xong; job đang chờ/chạy vẫn giữ.</span>
       </div>
     </div>
   </div>
@@ -1588,15 +1596,15 @@ function renderM2aProc(st) {
     info = M2A_PROC_TEXT[pr.procState] || M2A_PROC_TEXT.stopped;
   }
   var html = '<span class="' + info.cls + '">' + esc(info.txt) + '</span>';
-  if (pr.procState === 'running-managed' && pr.pid) {
-    html += '<div class="muted" style="margin-top:2px">PID: ' + esc(String(pr.pid)) + ' · Thư mục: ' + esc(pr.dir || '') + '</div>';
-  } else if (pr.dir && (pr.procState === 'notinstalled' || pr.procState === 'stopped' || pr.procState === 'running-external')) {
-    html += '<div class="muted" style="margin-top:2px">Thư mục Muse2API: ' + esc(pr.dir) + '</div>';
-  }
   if (pr.spawnError) {
     html += '<div class="no" style="margin-top:2px">Lỗi khởi động gần nhất: ' + esc(pr.spawnError) + ' (chi tiết trong file state/muse2api.log của demo).</div>';
   }
   line.innerHTML = html;
+  // Đường dẫn thư mục Muse2API không in ra mặt chính nữa (bản
+  // 2026.12.10-12 — tab Công cụ bị chê quá nhiều chữ): để trong title
+  // của dòng trạng thái, rê chuột vào là thấy; ô thư mục ở ⚙ Cài đặt
+  // nâng cao vẫn hiện giá trị đã cấu hình như trước.
+  line.title = pr.dir ? ('Thư mục Muse2API: ' + pr.dir) : '';
   // Thanh tiến độ tải: chỉ hiện khi đang downloading (extracting thì ẩn —
   // giai đoạn đó không có % để hiện).
   var dlWrap = $('m2aDlWrap'), dlFill = $('m2aDlFill');
@@ -1636,10 +1644,10 @@ function renderMuse2apiCfg(cfg) {
   var hint = $('m2aKeyHint');
   if (hint) {
     hint.textContent = cfg.muse2apiKeyManaged
-      ? ('Key hiện tại (' + (cfg.muse2apiKeyHint || '') + ') do DEMO TỰ SINH & TỰ QUẢN — bạn không cần đụng vào. Dán key khác vào ô trên là chuyển sang key thủ công.')
+      ? ('Key do demo tự sinh & tự quản (' + (cfg.muse2apiKeyHint || '') + ').')
       : (cfg.hasMuse2apiKey
-        ? ('Đang dùng key THỦ CÔNG: ' + (cfg.muse2apiKeyHint || '') + ' — để trống ô key là giữ nguyên key này.')
-        : 'Chưa có key — demo sẽ tự sinh key khi cần.');
+        ? ('Đang dùng key THỦ CÔNG: ' + (cfg.muse2apiKeyHint || '') + ' — để trống là giữ nguyên.')
+        : 'Chưa có key — demo sẽ tự sinh khi cần.');
   }
   var k = $('m2aKey');
   if (k && document.activeElement !== k && !k.value) {
@@ -1770,8 +1778,13 @@ $('btnM2aCheck').onclick = function () {
   }).catch(function (e) { $('m2aMsg').innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'; });
 };
 
-function claudeEnqueue(prompt) {
-  return post('/api/muse-bridge/enqueue', { prompt: prompt }).then(function (r) {
+function claudeEnqueue(prompt, opts) {
+  var body = { prompt: prompt };
+  // Đường gửi TỪ tab 🔑 Từ khóa truyền { wrapKeywords: true } — server
+  // bọc prompt riêng xin từ khóa quanh câu gốc (xem buildKeywordAskPrompt
+  // phía server). Tab 💬 Chat không truyền cờ này -> gửi nguyên văn.
+  if (opts && opts.wrapKeywords) body.wrap = 'keywords';
+  return post('/api/muse-bridge/enqueue', body).then(function (r) {
     if (r && !r.ok) { alert(r.error || 'Không xếp prompt vào hàng đợi được'); return r; }
     if (r && r.apiState && r.apiState !== 'ok') {
       // Job VẪN được xếp hàng đợi (không nuốt lặng lẽ) nhưng phải cảnh báo
@@ -1801,8 +1814,7 @@ function renderBridge(st) {
   if (prcSt && (prcSt.procState === 'downloading' || prcSt.procState === 'extracting')) {
     info = { cls: 'muted', txt: '⏳ Muse2API đang được demo tự tải & cài đặt — xem tiến độ ở tab 🧰 Công cụ.' };
   }
-  var stateHtml = '<span class="' + info.cls + '">' + esc(info.txt) + '</span>' +
-    (st.base ? '<div class="muted" style="margin-top:2px">Địa chỉ: ' + esc(st.base) + '</div>' : '');
+  var stateHtml = '<span class="' + info.cls + '">' + esc(info.txt) + '</span>';
   if (st.apiMessage && st.apiState !== 'ok' && st.apiState !== 'unset') {
     stateHtml += '<div class="muted" style="margin-top:2px">' + esc(st.apiMessage) + '</div>';
   }
@@ -1826,6 +1838,19 @@ function renderBridge(st) {
   renderChatFab(st);
   renderTemplates(st.templates || []);
   renderReplyForm(st.replyForm || { enabled: false, text: '' });
+  // Trạng thái job HỎI TỪ KHÓA gửi từ tab 🔑 Từ khóa: cập nhật tại chỗ
+  // ở kwAskMsg theo job đang theo dõi — giao diện Ở NGUYÊN tab Từ khóa,
+  // không chuyển sub-tab (yêu cầu cứng bản 2026.12.10-12).
+  if (kwAskJobId) {
+    var kj = claudeJobStatus(st, kwAskJobId);
+    var kmEl = $('kwAskMsg');
+    if (kj && kmEl) {
+      if (kj.status === 'queued') kmEl.innerHTML = '<span class="muted">⏳ Đang chờ Muse trả lời…</span>';
+      else if (kj.status === 'running') kmEl.innerHTML = '<span class="muted">⏳ Muse đang trả lời…</span>';
+      else if (kj.status === 'error') { kmEl.innerHTML = '<span class="no">✘ ' + esc(trunc(kj.error || ('Lỗi: ' + (kj.errorType || 'không rõ')), 140)) + '</span>'; kwAskJobId = null; }
+      else if (kj.status === 'done') { kmEl.innerHTML = '<span class="ok">✔ Xong — khối từ khóa ở ngay bên dưới.</span>'; kwAskJobId = null; }
+    }
+  }
   var hist = st.history || [];
   updateKwBadge(hist);
   var last = hist.length ? hist[hist.length - 1] : null;
@@ -1928,7 +1953,7 @@ function renderClaudeKeywords(st, hist) {
       '<div class="kw-push-msg"></div></div>');
   });
   list.innerHTML = blocks.length ? blocks.join('')
-    : '<div class="empty-note">Chưa có từ khóa nào được trích — hãy chat xin từ khóa ở tab 💬 Chat hoặc dùng Đào sâu ở trên; các khối từ khóa sẽ gom về đây.</div>';
+    : '<div class="empty-note">Chưa có từ khóa nào — hỏi xin ở khung trên hoặc dùng Đào sâu.</div>';
 }
 
 // Bấm nút "Đẩy thẳng..." trong 1 khối từ khóa ở tab 🔑 Từ khóa (ủy quyền
@@ -2046,10 +2071,45 @@ $('btnClaudeSend').onclick = claudeSendFromInput;
 $('claudeInput').addEventListener('keydown', function (e) {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); claudeSendFromInput(); }
 });
+// ---- HỎI XIN TỪ KHÓA NGAY TẠI TAB 🔑 TỪ KHÓA (bản 2026.12.10-12) ----
+// Gửi qua ĐÚNG claudeEnqueue (cùng hàng đợi/phiên chat chung) nhưng giao
+// diện Ở NGUYÊN tab Từ khóa: không đoạn nào trong đường gửi này gọi
+// selectClaudeSubTab — trạng thái chờ/chạy/lỗi hiện tại chỗ ở kwAskMsg
+// (renderBridge cập nhật theo kwAskJobId), khối từ khóa trích xong hiện
+// ngay bên dưới như khi hỏi từ tab Chat.
+var kwAskJobId = null;
+function kwEnqueue(prompt) {
+  var km = $('kwAskMsg');
+  if (km) km.innerHTML = '<span class="muted">⏳ Đang xếp vào hàng đợi…</span>';
+  claudeEnqueue(prompt, { wrapKeywords: true }).then(function (r) {
+    if (r && r.jobId) kwAskJobId = r.jobId;
+    else if (km) km.innerHTML = '';
+  }).catch(function () {});
+}
+function kwAskFromInput() {
+  var v = $('kwAskInput').value.trim();
+  if (!v) return;
+  $('kwAskInput').value = '';
+  kwEnqueue(v);
+}
+$('btnKwAsk').onclick = kwAskFromInput;
+$('kwAskInput').addEventListener('keydown', function (e) {
+  if (e.key === 'Enter') { e.preventDefault(); kwAskFromInput(); }
+});
+$('kwCustomPresets').addEventListener('click', function (ev) {
+  var el = ev.target;
+  if (!el || !el.getAttribute) return;
+  var runId = el.getAttribute('data-tpl-run');
+  if (runId && claudeTplById[runId]) kwEnqueue(claudeTplById[runId].prompt);
+});
 Array.prototype.forEach.call(document.querySelectorAll('#claudePanel [data-preset]'), function (b) {
   b.onclick = function () {
     var p = CLAUDE_PRESETS[b.getAttribute('data-preset')];
-    if (p) claudeEnqueue(p);
+    if (!p) return;
+    // Chip nằm trong tab 🔑 Từ khóa -> gửi qua kwEnqueue để Ở NGUYÊN
+    // tab đó; chip ở tab 💬 Chat giữ nguyên đường cũ.
+    if (b.closest && b.closest('#cpane-kw')) kwEnqueue(p);
+    else claudeEnqueue(p);
   };
 });
 $('btnClaudeClear').onclick = function () {
@@ -2079,6 +2139,14 @@ function renderTemplates(templates) {
       '<button type="button" class="mini-btn" data-tpl-del="' + esc(x.id) + '" title="Xóa mẫu này">×</button>' +
       '</span>';
   }).join('');
+  // Cùng danh sách mẫu, render bản CHỈ-BẤM-GỬI vào khung hỏi của tab
+  // 🔑 Từ khóa (bản 2026.12.10-12) — sửa/xoá mẫu vẫn làm ở tab Công cụ.
+  var kwBox = $('kwCustomPresets');
+  if (kwBox) {
+    kwBox.innerHTML = templates.map(function (x) {
+      return '<button type="button" data-tpl-run="' + esc(x.id) + '" title="' + esc(x.prompt) + '">' + esc(x.label) + '</button>';
+    }).join('');
+  }
 }
 
 $('claudeCustomPresets').addEventListener('click', function (ev) {
