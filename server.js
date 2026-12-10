@@ -166,7 +166,7 @@ function validMaxProducts(v, fallback) {
 //  - trước: { apiKey, cookies: [...], maxProducts } -> mỗi cookie = 1 luồng
 //  - cũ:    { apiKey, cookie: "...", maxProducts }  -> 1 luồng duy nhất
 function loadConfig() {
-  var cfg = { apiKey: '', threads: [], githubRepo: '', githubToken: '', autoCheckUpdate: true, muse2apiBase: MUSE2API_DEFAULT_BASE, muse2apiKey: '', muse2apiKeyManaged: false, muse2apiDir: '' };
+  var cfg = { apiKey: '', threads: [], githubRepo: '', githubToken: '', autoCheckUpdate: true, muse2apiBase: MUSE2API_DEFAULT_BASE, muse2apiKey: '', muse2apiKeyManaged: false, muse2apiDir: '', muse2apiChatAccountId: '', muse2apiKeywordAccountId: '' };
   try {
     if (fs.existsSync(CONFIG_FILE)) {
       var c = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
@@ -181,6 +181,10 @@ function loadConfig() {
       // nguyên vẹn (không ghi đè, không tự sinh đè lên).
       cfg.muse2apiKeyManaged = c.muse2apiKeyManaged === true;
       cfg.muse2apiDir = String(c.muse2apiDir || '');
+      // Ghim tài khoản Muse2API theo làn việc (bản 2026.12.10-13):
+      // chat thường / từ khóa. Rỗng = Tự động (Muse2API tự chọn).
+      cfg.muse2apiChatAccountId = sanitizeAccountId(c.muse2apiChatAccountId);
+      cfg.muse2apiKeywordAccountId = sanitizeAccountId(c.muse2apiKeywordAccountId);
       cfg.autoCheckUpdate = c.autoCheckUpdate !== false; // mặc định BẬT tự kiểm tra cập nhật khi mở web
       var defMp = validMaxProducts(c.maxProducts, '150');
       if (Array.isArray(c.threads) && c.threads.length) {
@@ -220,6 +224,8 @@ function saveConfig() {
       muse2apiKey: localConfig.muse2apiKey || '',
       muse2apiKeyManaged: localConfig.muse2apiKeyManaged === true,
       muse2apiDir: String(localConfig.muse2apiDir || ''),
+      muse2apiChatAccountId: sanitizeAccountId(localConfig.muse2apiChatAccountId),
+      muse2apiKeywordAccountId: sanitizeAccountId(localConfig.muse2apiKeywordAccountId),
       autoCheckUpdate: localConfig.autoCheckUpdate !== false,
       threads: localConfig.threads.map(function (th) {
         return { id: th.id, cookie: th.cookie, maxProducts: th.maxProducts };
@@ -672,10 +678,45 @@ async function stageCrawlApi(t) {
     cr._acc = { fieldsSeen: {}, missingUnion: {}, noUrl: 0, noComm: 0, threadsUsed: null, cookiesLoaded: null, httpStatus: null };
   }
   var acc = cr._acc;
-  var seen = {};
-  cr.products.forEach(function (p) { if (p && p.url) seen[p.url] = true; });
   var doneCount = 0;
   keywords.forEach(function (kw) { if (cr.perKeyword[kw] && cr.perKeyword[kw].done) doneCount++; });
+
+  // ---- CÀO SONG SONG NHIỀU TỪ KHÓA (bản -13) ----
+  // Mỗi từ khóa giữ RIÊNG 1 "xô" SP đã map (perKeyword[kw].items);
+  // cr.products là bản GỘP dựng lại XÁC ĐỊNH theo thứ tự danh sách từ
+  // khóa gốc (KHÔNG theo thứ tự hoàn thành) — kết quả giữa các lần chạy
+  // không xáo trộn. State do bản cũ lưu (từ khóa đã xong nhưng chưa có
+  // items) được gom vào xô _legacyItems đặt TRƯỚC mọi xô từ khóa: bản
+  // cũ cào tuần tự nên các từ khóa đã xong luôn là 1 tiền tố của danh
+  // sách, thứ tự gộp giữ nguyên y hệt.
+  var parallelN = crawlConcurrency(t);
+  var hasDoneNoItems = keywords.some(function (kw) {
+    var rec = cr.perKeyword[kw];
+    return rec && rec.done && !Array.isArray(rec.items);
+  });
+  if (hasDoneNoItems && !Array.isArray(cr._legacyItems)) {
+    cr._legacyItems = cr.products.slice();
+    keywords.forEach(function (kw) {
+      var rec = cr.perKeyword[kw];
+      if (rec && rec.done && !Array.isArray(rec.items)) rec.items = null; // SP đã nằm trong _legacyItems
+    });
+  }
+  function rebuildProducts() {
+    var seenUrls = {};
+    var out = [];
+    function eat(items) {
+      (items || []).forEach(function (p) {
+        if (p && p.url && !seenUrls[p.url]) { seenUrls[p.url] = true; out.push(p); }
+      });
+    }
+    if (Array.isArray(cr._legacyItems)) eat(cr._legacyItems);
+    keywords.forEach(function (kw) {
+      var rec = cr.perKeyword[kw];
+      if (rec && rec.done && Array.isArray(rec.items)) eat(rec.items);
+    });
+    cr.products = out;
+  }
+  if (hasDoneNoItems) rebuildProducts();
 
   // Response gốc: tích lũy theo từng từ khóa vào cùng 1 file của luồng.
   // Phiên mới tinh (chưa có từ khóa nào xong, chưa có SP) -> bắt đầu file mới;
@@ -710,22 +751,27 @@ async function stageCrawlApi(t) {
 
   if (doneCount === 0) {
     addLog(t, 'Đã nạp ' + cookies.length + ' cookie = tối đa ' + cookies.length + ' luồng cào song song.');
-    addLog(t, 'Cào THẬT qua API đối tác: ' + keywords.length + ' từ khóa — gọi LẦN LƯỢT từng từ khóa một (maxProducts=' + maxProducts + '/từ khóa, sortBy=sales, checkCommission=true). Xong từ khóa nào lưu đĩa ngay từ khóa đó.');
+    if (parallelN > 1) {
+      addLog(t, 'Cào THẬT qua API đối tác: ' + keywords.length + ' từ khóa — cào SONG SONG tối đa ' + parallelN + ' từ khóa cùng lúc (maxProducts=' + maxProducts + '/từ khóa, sortBy=sales, checkCommission=true). Xong từ khóa nào lưu đĩa ngay từ khóa đó.');
+    } else {
+      addLog(t, 'Cào THẬT qua API đối tác: ' + keywords.length + ' từ khóa — gọi LẦN LƯỢT từng từ khóa một (maxProducts=' + maxProducts + '/từ khóa, sortBy=sales, checkCommission=true). Xong từ khóa nào lưu đĩa ngay từ khóa đó.');
+    }
   } else {
     addLog(t, 'Chạy tiếp khâu cào: đã xong ' + doneCount + '/' + keywords.length + ' từ khóa từ trước — chỉ cào tiếp các từ khóa còn lại, không cào lại.');
   }
   saveThreadState(t);
 
-  for (var ki = 0; ki < keywords.length; ki++) {
+  // Cào 1 từ khóa: gọi API → lưu response gốc → map vào "xô" riêng của
+  // từ khóa → dựng lại bản gộp theo thứ tự gốc → lưu đĩa ngay. Lỗi đã
+  // phân loại NÉM ra ngoài; pool hứng lại, dừng phóng từ khóa mới, chờ
+  // các request đang bay hoàn thành rồi mới kết thúc khâu ở trạng thái
+  // lỗi (đúng ngữ nghĩa "lỗi ở đâu dừng ở đó").
+  async function crawlOneKeyword(ki) {
     var kw = keywords[ki];
-    if (cr.perKeyword[kw] && cr.perKeyword[kw].done) continue; // đã xong — không cào lại
-    if (t.stopRequested) throw { stopped: true };
-    cr.currentIndex = ki + 1;
-    cr.currentKeyword = kw;
-    saveThreadState(t);
-
     var kwCtx = ' (lỗi khi cào từ khóa "' + kw + '" — từ khóa ' + (ki + 1) + '/' + keywords.length +
-      '. Các từ khóa trước đã cào xong và đã lưu đĩa; bấm "Chạy tiếp" để cào tiếp từ từ khóa này.)';
+      (parallelN > 1
+        ? '. Các từ khóa đã xong vẫn được lưu đĩa; bấm "Chạy tiếp" để cào tiếp các từ khóa chưa xong.)'
+        : '. Các từ khóa trước đã cào xong và đã lưu đĩa; bấm "Chạy tiếp" để cào tiếp từ từ khóa này.)');
     var r;
     try {
       r = await callSearchProducts(apiKey, {
@@ -781,8 +827,11 @@ async function stageCrawlApi(t) {
     }
     clearKeyAlert(); // có 1 lượt cào thành công -> key chắc chắn còn dùng được
 
-    // Gộp SP của từ khóa này vào bộ tích lũy (khử trùng theo url như cũ)
-    var added = 0;
+    // Map SP của từ khóa này vào "xô" RIÊNG của nó (khử trùng trong
+    // nội bộ từ khóa), rồi dựng lại bản gộp theo thứ tự từ khóa gốc.
+    var beforeCount = cr.products.length;
+    var kwItems = [];
+    var kwSeen = {};
     list.forEach(function (raw) {
       if (!raw || typeof raw !== 'object') return;
       Object.keys(raw).forEach(function (k) { acc.fieldsSeen[k] = true; });
@@ -790,7 +839,7 @@ async function stageCrawlApi(t) {
       m.missing.forEach(function (f) { acc.missingUnion[f] = true; });
       if (m.product._commNote === 'không có hoa hồng') acc.noComm++;
       if (!m.product.url) { acc.noUrl++; return; }
-      if (!seen[m.product.url]) { seen[m.product.url] = true; cr.products.push(m.product); added++; }
+      if (!kwSeen[m.product.url]) { kwSeen[m.product.url] = true; kwItems.push(m.product); }
     });
     var apiSummary = (data.summary && typeof data.summary === 'object') ? data.summary : null;
     var kwPages = (apiSummary && typeof apiSummary.pages_fetched === 'number') ? apiSummary.pages_fetched
@@ -801,21 +850,77 @@ async function stageCrawlApi(t) {
     }
     cr.totalRaw += list.length;
     if (kwPages !== null) { cr.pagesFetched += kwPages; cr.pagesReported++; }
-    cr.perKeyword[kw] = { count: list.length, pages: kwPages, done: true };
+    cr.perKeyword[kw] = { count: list.length, pages: kwPages, done: true, items: kwItems };
+    rebuildProducts();
+    var added = cr.products.length - beforeCount;
     acc.httpStatus = httpStatus;
     refreshApiInfo(httpStatus);
     addLog(t, 'Từ khóa "' + kw + '": +' + added + ' SP (' + (kwPages === null ? '?' : kwPages) + ' trang)' +
       (list.length !== added ? ' — API trả ' + list.length + ' SP, đã trùng/bỏ ' + (list.length - added) + ' SP' : '') +
       '. Tổng đã lấy: ' + cr.products.length + ' SP, ' + cr.pagesFetched + ' trang.');
-    cr.currentKeyword = null;
+    var rIdx = (cr.runningKeywords || []).indexOf(kw);
+    if (rIdx !== -1) cr.runningKeywords.splice(rIdx, 1);
+    cr.currentKeyword = (cr.runningKeywords && cr.runningKeywords[0]) || null;
     saveThreadState(t);
   }
+
+  // ---- Pool: tối đa parallelN từ khóa chạy đồng thời ----
+  // 1 từ khóa lỗi → NGỪNG phóng từ khóa mới; request đang bay được
+  // phép hoàn thành và lưu kết quả; xong xuôi mới ném lỗi đầu tiên.
+  // Nút Dừng: không phóng thêm, chờ request đang bay xong — đúng hành
+  // vi dừng hiện tại (lượt đang gọi không bị hủy giữa chừng).
+  var pendingIdx = [];
+  keywords.forEach(function (kw2, i2) {
+    if (!(cr.perKeyword[kw2] && cr.perKeyword[kw2].done)) pendingIdx.push(i2);
+  });
+  cr.runningKeywords = [];
+  var firstErr = null;
+  if (pendingIdx.length) {
+    await new Promise(function (resolvePool) {
+      var activeCount = 0;
+      function maybeResolve() {
+        if (activeCount === 0 && (firstErr || t.stopRequested || !pendingIdx.length)) resolvePool();
+      }
+      function step() {
+        if (firstErr || t.stopRequested || !pendingIdx.length) { maybeResolve(); return; }
+        launch();
+      }
+      function launch() {
+        while (!firstErr && !t.stopRequested && activeCount < parallelN && pendingIdx.length) {
+          var ki2 = pendingIdx.shift();
+          activeCount++;
+          cr.currentIndex = ki2 + 1;
+          if (!Array.isArray(cr.runningKeywords)) cr.runningKeywords = [];
+          cr.runningKeywords.push(keywords[ki2]);
+          cr.currentKeyword = cr.runningKeywords[0];
+          saveThreadState(t);
+          crawlOneKeyword(ki2).then(function () {
+            activeCount--;
+            step();
+          }, function (err) {
+            activeCount--;
+            if (!firstErr) firstErr = err;
+            step();
+          });
+        }
+        maybeResolve();
+      }
+      launch();
+    });
+  }
+  cr.runningKeywords = [];
+  cr.currentKeyword = null;
+  saveThreadState(t);
+  if (t.stopRequested) throw { stopped: true };
+  if (firstErr) throw firstErr;
 
   // ---- Mọi từ khóa đã xong -> chốt khâu cào + nhật ký tổng kết như trước ----
   cr.done = true;
   cr.currentKeyword = null;
   cr.currentIndex = keywords.length;
-  cr.note = 'Cào qua API đối tác — lần lượt từng từ khóa (mỗi từ khóa 1 lượt gọi, xong từ nào lưu ngay từ đó).';
+  cr.note = parallelN > 1
+    ? 'Cào qua API đối tác — song song tối đa ' + parallelN + ' từ khóa (mỗi từ khóa 1 lượt gọi, xong từ nào lưu ngay từ đó).'
+    : 'Cào qua API đối tác — lần lượt từng từ khóa (mỗi từ khóa 1 lượt gọi, xong từ nào lưu ngay từ đó).';
   refreshApiInfo(acc.httpStatus);
   var missingFields = Object.keys(acc.missingUnion);
   addLog(t, 'Cào xong ' + keywords.length + ' từ khóa: API trả tổng ' + cr.totalRaw + ' sản phẩm thô (' + cr.pagesFetched + ' trang) → giữ ' + cr.products.length + ' sau khử trùng theo url' + (acc.noUrl ? ' (bỏ ' + acc.noUrl + ' SP không dựng được url)' : '') + '.');
@@ -928,6 +1033,14 @@ async function checkOne(url) {
 }
 
 // Số luồng check ảnh song song do người dùng chọn trong cụm luồng (1..20)
+// Số từ khóa cào SONG SONG trong 1 luồng (1–5, mặc định 3 — luồng cũ
+// chưa có trường này cũng mặc định 3).
+function crawlConcurrency(t) {
+  var n = Number(t.state.input && t.state.input.crawlConcurrency);
+  if (!isFinite(n) || n <= 0) return 3;
+  return Math.max(1, Math.min(5, Math.floor(n)));
+}
+
 function checkConcurrency(t) {
   var n = Number(t.state.input && t.state.input.checkConcurrency);
   if (!isFinite(n) || n <= 0) return CHECK_CONCURRENCY_DEFAULT;
@@ -1267,6 +1380,8 @@ function publicState(t) {
       startedAt: state.crawl.startedAt || null,
       progress: {
         currentKeyword: state.crawl.currentKeyword || null,
+        runningKeywords: Array.isArray(state.crawl.runningKeywords) ? state.crawl.runningKeywords.slice(0, 10) : [],
+        parallel: crawlConcurrency(t),
         currentIndex: state.crawl.currentIndex || 0,
         totalKeywords: state.crawl.totalKeywords || (state.input ? state.input.keywords.length : 0),
         keywordsDone: crawlKeywordsDone(state)
@@ -1304,6 +1419,10 @@ function publicConfig() {
     muse2apiKeyHint: maskKey(localConfig.muse2apiKey),
     muse2apiKeyManaged: localConfig.muse2apiKeyManaged === true,
     muse2apiDir: String(localConfig.muse2apiDir || ''),
+    // Ghim tài khoản theo làn (id tài khoản KHÔNG phải bí mật — chỉ là
+    // định danh như acc1/acc2; cookie tài khoản không bao giờ qua đây).
+    muse2apiChatAccountId: sanitizeAccountId(localConfig.muse2apiChatAccountId),
+    muse2apiKeywordAccountId: sanitizeAccountId(localConfig.muse2apiKeywordAccountId),
     threads: threadOrder.map(function (id) {
       var t = threads[id];
       var ck = String(t.cookie || '');
@@ -1653,6 +1772,15 @@ var m2aProc = {
   lastExit: null,     // { code, signal, at } của tiến trình managed vừa thoát
   spawnError: ''      // lỗi spawn gần nhất (nếu có)
 };
+
+// Chuẩn hoá id tài khoản Muse2API được ghim cho 1 làn việc: chỉ giữ
+// ký tự an toàn như pattern account_id của Muse2API (chữ/số/_/- tối đa
+// 100 ký tự); khác mẫu -> '' (= Tự động). Id rỗng/hỏng không bao giờ
+// được gửi đi hay lưu lại.
+function sanitizeAccountId(v) {
+  var s = String(v || '').trim();
+  return /^[a-zA-Z0-9_-]{1,100}$/.test(s) ? s : '';
+}
 
 function genMuse2apiKey() {
   return 'm2a_' + crypto.randomBytes(24).toString('hex');
@@ -2176,11 +2304,13 @@ async function muse2apiEnsureRunning(reason) {
   }
   if (d.kind === 'notinstalled') return { ok: false, error: 'notinstalled', message: 'Đã thấy thư mục Muse2API nhưng chưa cài đặt — mở thư mục đó và chạy 01_CAI_DAT.bat 1 lần trước.' };
   if (!m2aSupported()) return { ok: false, error: 'unsupported', message: 'Máy này không phải Windows — demo không tự chạy Muse2API được; hãy tự mở Muse2API như trước.' };
-  // Đồng bộ key dùng chung qua .env của Muse2API TRƯỚC khi thăm dò:
-  // nếu .env của nó đã có key (kể cả khi dịch vụ đang chạy sẵn bên
-  // ngoài do người dùng tự mở/bấm "Chạy dịch vụ" trong Studio), demo
-  // nhận key đó để các lần gọi /v1/models + chat sau đây không bị 401.
-  syncMuse2apiEnvKey(d);
+  // KHÔNG còn nhận key .env một cách "mù" ở đây (đổi ở bản
+  // 2026.12.10-13): việc khớp key khi NỐI LẠI nay do probeMuse2api tự
+  // chữa CÓ KIỂM CHỨNG — key cấu hình bị 401 mới thử key .env, key
+  // .env dùng được mới nhận; key cấu hình đang đúng thì không đụng
+  // vào config. Đồng bộ key .env vẫn diễn ra bên trong spawnMuse2api
+  // cho trường hợp dịch vụ CHƯA chạy và demo sắp spawn (key .env khi
+  // đó là key dịch vụ sẽ nạp lúc khởi động).
   m2aEnsureBusy = true;
   try {
     var base = normalizeMuse2apiBase(localConfig.muse2apiBase);
@@ -2521,6 +2651,22 @@ async function muse2apiRaw(base, pathname, opts, timeoutMs, key) {
   }
 }
 
+// Đọc THUẦN API key trong file .env của Muse2API (thư mục do
+// findMuse2api tìm được) — CHỈ đọc, không ghi file, không đụng config.
+// Dùng cho cơ chế tự chữa lệch key trong probeMuse2api (bản
+// 2026.12.10-13). Mọi lỗi/không có thư mục/không có file -> ''.
+function readMuse2apiEnvKey() {
+  try {
+    var d = findMuse2api();
+    if (!d || !d.found || !d.dir) return '';
+    var envPath = path.join(d.dir, '.env');
+    if (!fs.existsSync(envPath)) return '';
+    var raw = fs.readFileSync(envPath, 'utf8');
+    if (raw.charCodeAt(0) === 0xFEFF) raw = raw.slice(1); // bỏ BOM như syncMuse2apiEnvKey
+    return String(parseMuse2apiEnv(raw).MUSE2API_KEY || '').trim();
+  } catch (e) { return ''; }
+}
+
 // Kiểm tra kết nối Muse2API: GET /healthz (không key) rồi GET /v1/models
 // (có key). Phân loại: ok / unreachable / badkey / unknown.
 async function probeMuse2api(base, key) {
@@ -2545,6 +2691,35 @@ async function probeMuse2api(base, key) {
     return { state: 'unreachable', message: 'Muse2API tại ' + base + ' trả lời /healthz nhưng gọi /v1/models lại lỗi (' + apiNetText(e) + '). Thử kiểm tra lại sau ít giây.' };
   }
   if (m.status === 401) {
+    // TỰ CHỮA LỆCH KEY KHI NỐI LẠI (bản 2026.12.10-13): dịch vụ đang
+    // chạy (healthz vừa OK) nhưng key trong CẤU HÌNH demo bị 401 — thử
+    // key trong file .env của Muse2API (nơi key thật của dịch vụ nằm).
+    // Key .env DÙNG ĐƯỢC mới nhận làm key dùng chung (muse2apiKey =
+    // key .env, muse2apiKeyManaged = false, lưu atomic qua saveConfig)
+    // — người dùng không phải nhập lại gì. Cả hai key đều 401 (hoặc
+    // không đọc được .env) thì rơi xuống phân loại badkey như cũ ở
+    // dưới. Luồng này KHÔNG sinh key mới, KHÔNG thử nguồn key nào
+    // khác. Chỉ áp dụng khi key đang thăm dò chính là key cấu hình đã
+    // lưu (ô key gõ tay chưa lưu mà sai thì báo badkey thẳng, không
+    // tự chữa). Key cấu hình vốn đúng thì không bao giờ vào nhánh này
+    // — config không bị đụng vào, managed flag giữ nguyên.
+    var cfgKeyHeal = String(localConfig.muse2apiKey || '').trim();
+    if (key && key === cfgKeyHeal) {
+      var envKeyHeal = readMuse2apiEnvKey();
+      if (envKeyHeal && envKeyHeal !== key) {
+        var mHeal = null;
+        try { mHeal = await muse2apiRaw(base, '/v1/models', null, MUSE2API_PROBE_TIMEOUT_MS, envKeyHeal); } catch (e) { mHeal = null; }
+        if (mHeal && mHeal.status >= 200 && mHeal.status < 300) {
+          localConfig.muse2apiKey = envKeyHeal;
+          localConfig.muse2apiKeyManaged = false;
+          saveConfig();
+          var healMsg = 'Đã kết nối Muse2API tại ' + base + ' — demo đã tự khớp lại API key theo file .env của Muse2API. Sẵn sàng chat.';
+          m2aLog('Đã tự khớp lại API key theo file .env của Muse2API (key trong cấu hình bị từ chối 401; key .env dùng được).');
+          setApiProbe('ok', healMsg);
+          return { state: 'ok', message: healMsg, healed: true };
+        }
+      }
+    }
     // Key đang kiểm tra CHÍNH LÀ key demo tự sinh/tự quản -> 401 gần như
     // chắc chắn nghĩa là Muse2API đang trả lời ở địa chỉ này là một bản
     // chạy BÊN NGOÀI với key khác (bản do demo spawn luôn dùng đúng key
@@ -2597,21 +2772,27 @@ function refreshApiProbe() {
 // Gọi chat 1 prompt tới Muse2API (kiểu OpenAI, stream:false). Trả nội
 // dung text của choices[0].message.content; lỗi thì ném apiError đã phân
 // loại (unreachable / badkey / noaccount / timeout / unknown).
-async function callMuse2apiChat(prompt) {
+// accountId (tuỳ chọn): tài khoản Muse2API được GHIM cho làn của job —
+// có thì gắn trường account_id vào body để Muse2API chạy đúng tài
+// khoản đó; rỗng thì KHÔNG gắn (Muse2API tự chọn như mặc định).
+async function callMuse2apiChat(prompt, accountId) {
   var base = normalizeMuse2apiBase(localConfig.muse2apiBase);
   var key = String(localConfig.muse2apiKey || '').trim();
   if (!key) {
     throw apiError('Demo chưa có API key Muse2API — chờ ít giây để demo tự sinh key rồi gửi lại (hoặc xem trạng thái ở tab 🧰 Công cụ).', 'badkey');
   }
+  var accId = sanitizeAccountId(accountId);
+  var payload = {
+    model: 'muse-spark',
+    messages: [{ role: 'user', content: prompt }],
+    stream: false
+  };
+  if (accId) payload.account_id = accId;
   var r;
   try {
     r = await muse2apiRaw(base, '/v1/chat/completions', {
       method: 'POST',
-      body: JSON.stringify({
-        model: 'muse-spark',
-        messages: [{ role: 'user', content: prompt }],
-        stream: false
-      })
+      body: JSON.stringify(payload)
     }, MUSE2API_TIMEOUT_MS, key);
   } catch (e) {
     if (e && e.name === 'AbortError') {
@@ -2671,45 +2852,107 @@ function finishBridgeJob(job, ok, text, errInfo) {
   saveBridge();
 }
 
-var bridgeProcessing = false;
+// ------------------ 2 LÀN XỬ LÝ SONG SONG (bản 2026.12.10-13) ------------------
+// Hàng đợi chat tách 2 làn chạy ĐỒNG THỜI, mỗi làn vẫn tuần tự nội bộ:
+//  - làn 'chat': job chat thường.
+//  - làn 'keywords': job đào sâu + job xin từ khóa (cờ wrap 'keywords').
+// Mỗi làn khi gọi Muse2API gắn account_id = tài khoản được ghim cho làn
+// đó trong config (rỗng = không gắn, Muse2API tự chọn). Hai làn cùng
+// ghim MỘT tài khoản thì tự xếp hàng theo tài khoản hiệu dụng (làn sau
+// chờ làn trước nhả) — không bao giờ có 2 request cùng account_id chạy
+// đồng thời từ demo. Đếm chờ/chạy toàn cục ở bridgePublicStatus vẫn là
+// tổng 2 làn như cũ. Job lưu bền theo cơ chế bridge hiện có; restart
+// thì loadBridge đưa job 'running' dở về 'queued' và mỗi làn chạy tiếp
+// job của mình — finishBridgeJob chống chốt 2 lần.
+
+function jobLane(job) {
+  return (job && (job.type === 'deepdive' || job.wrap === 'keywords')) ? 'keywords' : 'chat';
+}
+
+function laneAccountId(lane) {
+  return lane === 'keywords'
+    ? sanitizeAccountId(localConfig.muse2apiKeywordAccountId)
+    : sanitizeAccountId(localConfig.muse2apiChatAccountId);
+}
+
+var bridgeLaneBusy = { chat: false, keywords: false };
+var bridgeLaneRunning = { chat: null, keywords: null }; // jobId đang chạy của từng làn
+
+// Làn này có phải chờ vì làn kia đang chạy 1 job CÙNG tài khoản ghim?
+function laneAccountBlocked(lane) {
+  var pin = laneAccountId(lane);
+  if (!pin) return false;
+  var other = lane === 'chat' ? 'keywords' : 'chat';
+  return bridgeLaneRunning[other] !== null && laneAccountId(other) === pin;
+}
 
 function kickBridgeQueue() {
-  if (bridgeProcessing) return;
-  bridgeProcessing = true;
-  processBridgeQueue().then(function () {
-    bridgeProcessing = false;
+  kickBridgeLane('chat');
+  kickBridgeLane('keywords');
+}
+
+function kickBridgeLane(lane) {
+  if (bridgeLaneBusy[lane]) return;
+  bridgeLaneBusy[lane] = true;
+  processBridgeLane(lane).then(function (res) {
+    bridgeLaneBusy[lane] = false;
+    // Thoát vì bị chặn tài khoản ghim chung -> KHÔNG đá lại: làn kia
+    // đang chạy job giữ tài khoản đó, khi nó xong nó sẽ tự đá lại.
+    if (res !== 'blocked') rekickIfQueued();
   }, function (e) {
-    bridgeProcessing = false;
-    console.error('Lỗi vòng xử lý hàng đợi chat:', (e && e.message) || e);
+    bridgeLaneBusy[lane] = false;
+    console.error('Lỗi vòng xử lý hàng đợi chat (làn ' + lane + '):', (e && e.message) || e);
+    rekickIfQueued();
   });
 }
 
-// Xử lý TUẦN TỰ từng job queued: gọi Muse2API -> chốt kết quả -> job kế
-// tiếp. Lỗi 1 job không chặn các job sau trong hàng đợi.
-async function processBridgeQueue() {
+// Sau khi 1 làn nhả: CHỈ đá lại khi còn job queued thuộc 1 làn đang
+// RẢNH (vd làn đó vừa hết bị chặn tài khoản ghim chung). Job queued
+// thuộc làn đang BẬN thì chính vòng lặp của làn đó tự nhặt tiếp —
+// đá lại chỉ tổ quay vòng. TUYỆT ĐỐI không đá lại vô điều kiện:
+// processBridgeLane hết việc sẽ resolve ngay, đá lại vô điều kiện /
+// đá làn đang bận đều tạo vòng lặp microtask vô hạn làm nghẽn event
+// loop (đơ toàn bộ server — đã gặp 2 lần khi test -13).
+function rekickIfQueued() {
+  var lanes = ['chat', 'keywords'];
+  for (var i = 0; i < lanes.length; i++) {
+    if (bridgeLaneBusy[lanes[i]]) continue;
+    var laneName = lanes[i];
+    var has = bridge.jobs.some(function (j) { return j.status === 'queued' && jobLane(j) === laneName; });
+    if (has) { kickBridgeQueue(); return; }
+  }
+}
+
+// Xử lý TUẦN TỰ từng job queued CỦA LÀN NÀY: gọi Muse2API (gắn
+// account_id đã ghim cho làn) -> chốt kết quả -> job kế tiếp của làn.
+// Lỗi 1 job không chặn các job sau trong làn.
+async function processBridgeLane(lane) {
   for (;;) {
     var job = null;
     for (var i = 0; i < bridge.jobs.length; i++) {
-      if (bridge.jobs[i].status === 'queued') { job = bridge.jobs[i]; break; }
+      if (bridge.jobs[i].status === 'queued' && jobLane(bridge.jobs[i]) === lane) { job = bridge.jobs[i]; break; }
     }
-    if (!job) return;
+    if (!job) return 'done';
+    if (laneAccountBlocked(lane)) return 'blocked'; // chờ làn kia nhả tài khoản ghim chung; nó xong sẽ kick lại
     job.status = 'running';
     job.startedAt = new Date().toISOString();
     job.error = '';
     job.errorType = '';
+    bridgeLaneRunning[lane] = job.id;
     saveBridge();
     try {
-      var text = await callMuse2apiChat(job.prompt);
-      if (job.status !== 'running') continue; // watchdog đã chốt job này trong lúc chờ
+      var text = await callMuse2apiChat(job.prompt, laneAccountId(lane) || null);
+      if (job.status !== 'running') { bridgeLaneRunning[lane] = null; continue; } // watchdog đã chốt job này trong lúc chờ
       finishBridgeJob(job, true, text, null);
       setApiProbe('ok', 'Đã kết nối Muse2API — server đang chạy và API key đúng. Sẵn sàng chat.');
     } catch (e) {
-      if (job.status !== 'running') continue;
+      if (job.status !== 'running') { bridgeLaneRunning[lane] = null; continue; }
       var et = (e && e.errType) || 'unknown';
       var em = String((e && e.message) || e);
       finishBridgeJob(job, false, '', { type: et, message: em });
       if (et === 'badkey' || et === 'noaccount' || et === 'unreachable') setApiProbe(et, em);
     }
+    bridgeLaneRunning[lane] = null;
   }
 }
 
@@ -2728,6 +2971,7 @@ function bridgeFailStaleJobs() {
       changed = true;
     }
   });
+  if (changed && typeof rekickIfQueued === 'function') rekickIfQueued();
   return changed;
 }
 setInterval(bridgeFailStaleJobs, 5000);
@@ -3177,7 +3421,7 @@ var server = http.createServer(async function (req, res) {
   try {
     // ---- Chat Bot Muse qua Muse2API: hàng đợi job ----
     // Người dùng (qua UI) enqueue prompt -> server demo TỰ xử lý hàng đợi
-    // bằng cách gọi Muse2API (xem processBridgeQueue) -> kết quả về thẳng
+    // bằng cách gọi Muse2API (xem processBridgeLane) -> kết quả về thẳng
     // lịch sử chat. UI đọc /status mỗi 1,5 giây để vẽ khung chat.
     if (req.method === 'POST' && p === '/api/muse-bridge/enqueue') {
       var eb = await readBody(req);
@@ -3217,7 +3461,12 @@ var server = http.createServer(async function (req, res) {
       }
       var job = {
         id: genJobId(), prompt: fullPrompt, displayPrompt: displayText,
-        type: jobType, seed: jobSeed, status: 'queued',
+        type: jobType, seed: jobSeed,
+        // Cờ làn việc (bản 2026.12.10-13): job xin từ khóa gửi từ tab
+        // 🔑 Từ khóa (wrap 'keywords') thuộc làn 'keywords' cùng đào
+        // sâu; job cũ đã lưu không có trường này -> coi như làn chat.
+        wrap: (jobType !== 'deepdive' && eb.wrap === 'keywords') ? 'keywords' : '',
+        status: 'queued',
         createdAt: new Date().toISOString(), startedAt: null, finishedAt: null,
         ok: null, text: '', keywords: [], groups: null, error: '', errorType: ''
       };
@@ -3423,6 +3672,18 @@ var server = http.createServer(async function (req, res) {
       var chkBase = (typeof mkb.base === 'string' && mkb.base.trim()) ? mkb.base : localConfig.muse2apiBase;
       var chkKey = (typeof mkb.key === 'string' && mkb.key.trim()) ? mkb.key.trim() : String(localConfig.muse2apiKey || '').trim();
       var chkRes = await probeMuse2api(chkBase, chkKey);
+      // Key MỚI gõ ở ô nâng cao mà kiểm tra OK -> TỰ LƯU làm key thủ
+      // công ngay (bản -13, như bấm "Lưu cấu hình"); kiểm tra THẤT
+      // BẠI -> giữ nguyên key cũ. Ô key để trống -> chkKey chính là
+      // key đã lưu nên không có gì thay đổi.
+      var m2aKeySaved = false;
+      if (chkRes.state === 'ok' && typeof mkb.key === 'string' && mkb.key.trim() &&
+          chkKey !== String(localConfig.muse2apiKey || '').trim()) {
+        localConfig.muse2apiKey = chkKey;
+        localConfig.muse2apiKeyManaged = false;
+        saveConfig();
+        m2aKeySaved = true;
+      }
       // Đang kiểm tra đúng cấu hình đã lưu -> cập nhật luôn trạng thái chung
       if (normalizeMuse2apiBase(chkBase) === normalizeMuse2apiBase(localConfig.muse2apiBase) &&
           chkKey === String(localConfig.muse2apiKey || '').trim()) {
@@ -3432,7 +3693,89 @@ var server = http.createServer(async function (req, res) {
         ok: chkRes.state === 'ok',
         state: chkRes.state,
         message: chkRes.message,
-        base: normalizeMuse2apiBase(chkBase)
+        base: normalizeMuse2apiBase(chkBase),
+        savedKey: m2aKeySaved
+      });
+    }
+
+    // ---- Danh sách tài khoản Muse2API (cho 2 ô ghim tài khoản) ----
+    // Proxy GET /admin/accounts của Muse2API bằng API key demo đang
+    // giữ, CHỈ trả về { id, name, enabled } của từng tài khoản — tuyệt
+    // đối không chuyển tiếp cookie hay bất kỳ trường nào khác của tài
+    // khoản về UI/log. Kèm trạng thái ghim hiện tại + cờ stale (id ghim
+    // không còn trong danh sách -> UI tự rơi về Tự động) / disabled
+    // (tài khoản đã ghim đang tắt -> UI báo ngắn, giữ nguyên ghim). Lấy danh sách lỗi (dịch
+    // vụ chưa chạy / chưa có key / HTTP lỗi) -> ok:false, accounts rỗng,
+    // UI chỉ còn option Tự động — tính năng ghim không vỡ.
+    if (req.method === 'GET' && p === '/api/muse2api/accounts') {
+      var accBase = normalizeMuse2apiBase(localConfig.muse2apiBase);
+      var accKey = String(localConfig.muse2apiKey || '').trim();
+      var chatPin = sanitizeAccountId(localConfig.muse2apiChatAccountId);
+      var kwPin = sanitizeAccountId(localConfig.muse2apiKeywordAccountId);
+      var accFail = function (kind) {
+        return sendJson(res, 200, {
+          ok: false, error: kind, accounts: [],
+          chatAccountId: chatPin, keywordAccountId: kwPin,
+          chatStale: false, keywordStale: false,
+          chatDisabled: false, keywordDisabled: false
+        });
+      };
+      if (!accKey) return accFail('nokey');
+      var accRes;
+      try {
+        accRes = await muse2apiRaw(accBase, '/admin/accounts', null, MUSE2API_PROBE_TIMEOUT_MS, accKey);
+      } catch (e) { return accFail('unreachable'); }
+      if (accRes.status === 401) return accFail('badkey');
+      if (accRes.status < 200 || accRes.status >= 300 || !accRes.data || !Array.isArray(accRes.data.accounts)) {
+        return accFail('unknown');
+      }
+      var accList = [];
+      accRes.data.accounts.forEach(function (a) {
+        if (!a || typeof a !== 'object') return;
+        var aid = sanitizeAccountId(a.id);
+        if (!aid) return;
+        accList.push({
+          id: aid,
+          name: String(a.label || a.name || a.title || a.id || '').slice(0, 80),
+          enabled: a.enabled !== false
+        });
+      });
+      // stale = id ghim KHÔNG còn trong danh sách (đã bị xoá phía
+      // Muse2API) -> UI tự rơi select về Tự động + xoá ghim ma khỏi
+      // config. disabled = id còn nhưng tài khoản đang TẮT -> giữ
+      // nguyên ghim, UI chỉ báo ngắn để người dùng chọn lại/bật lên.
+      var pinState = function (pin) {
+        if (!pin) return { stale: false, disabled: false };
+        for (var i = 0; i < accList.length; i++) {
+          if (accList[i].id === pin) return { stale: false, disabled: !accList[i].enabled };
+        }
+        return { stale: true, disabled: false };
+      };
+      var cs = pinState(chatPin), ks = pinState(kwPin);
+      return sendJson(res, 200, {
+        ok: true, accounts: accList,
+        chatAccountId: chatPin, keywordAccountId: kwPin,
+        chatStale: cs.stale, keywordStale: ks.stale,
+        chatDisabled: cs.disabled, keywordDisabled: ks.disabled
+      });
+    }
+
+    // ---- Lưu ghim tài khoản theo làn (2 ô select ở tab Công cụ) ----
+    // Body { chatAccountId?, keywordAccountId? } — trường nào có mặt mới
+    // ghi đè; giá trị qua sanitizeAccountId (id hỏng -> '' = Tự động).
+    if (req.method === 'POST' && p === '/api/muse2api/account-pins') {
+      var pinBody = await readBody(req);
+      if (Object.prototype.hasOwnProperty.call(pinBody, 'chatAccountId')) {
+        localConfig.muse2apiChatAccountId = sanitizeAccountId(pinBody.chatAccountId);
+      }
+      if (Object.prototype.hasOwnProperty.call(pinBody, 'keywordAccountId')) {
+        localConfig.muse2apiKeywordAccountId = sanitizeAccountId(pinBody.keywordAccountId);
+      }
+      saveConfig();
+      return sendJson(res, 200, {
+        ok: true,
+        chatAccountId: sanitizeAccountId(localConfig.muse2apiChatAccountId),
+        keywordAccountId: sanitizeAccountId(localConfig.muse2apiKeywordAccountId)
       });
     }
 
@@ -3619,7 +3962,18 @@ var server = http.createServer(async function (req, res) {
           return sendJson(res, 200, { ok: false, error: 'API đối tác báo key không hợp lệ: ' + (kdata.message || kdata.error || 'không rõ lý do') });
         }
         clearKeyAlert();
-        return sendJson(res, 200, { ok: true, info: summarizeMe(kdata) });
+        // Key HỢP LỆ -> TỰ LƯU ngay vào config.local.json (bản -13):
+        // người dùng tưởng bấm "Kiểm tra key" là xong, trước đây phải
+        // bấm thêm "Lưu cấu hình" nên khởi động lại là key chưa lưu.
+        // Mọi nhánh key SAI đã return ở trên — không bao giờ ghi đè
+        // key đang lưu bằng key kiểm tra thất bại.
+        var keySaved = false;
+        if (key !== String(localConfig.apiKey || '').trim()) {
+          localConfig.apiKey = key;
+          saveConfig();
+          keySaved = true;
+        }
+        return sendJson(res, 200, { ok: true, info: summarizeMe(kdata), saved: keySaved });
       } catch (e) {
         return sendJson(res, 200, { ok: false, error: 'Không gọi được API đối tác để kiểm tra key: ' + ((e && e.message) || e) });
       }
@@ -3723,6 +4077,7 @@ var server = http.createServer(async function (req, res) {
       if (!keywords.length) return sendJson(res, 400, { ok: false, error: 'Chưa nhập từ khóa nào cho ' + threadLabel(t) + '.' });
       var productType = ['Nội địa', 'Ngoài nước (CB)', 'Cả hai'].indexOf(b.productType) !== -1 ? b.productType : 'Cả hai';
       var checkConc = Number(b.checkConcurrency);
+      var crawlConc = Number(b.crawlConcurrency);
       t.state = emptyState();
       var nowRun = new Date().toISOString();
       t.state.createdAt = nowRun;
@@ -3734,6 +4089,7 @@ var server = http.createServer(async function (req, res) {
         productType: productType,
         checkLimit: Math.max(0, Number(b.checkLimit) || 0),
         checkConcurrency: isFinite(checkConc) && checkConc > 0 ? Math.max(1, Math.min(20, Math.floor(checkConc))) : CHECK_CONCURRENCY_DEFAULT,
+        crawlConcurrency: isFinite(crawlConc) && crawlConc > 0 ? Math.max(1, Math.min(5, Math.floor(crawlConc))) : 3,
         maxProducts: t.maxProducts
       };
       addLog(t, 'Tạo phiên mới: ' + keywords.length + ' từ khóa, maxProducts=' + t.maxProducts + ' (theo cấu hình của luồng).');
@@ -3752,6 +4108,10 @@ var server = http.createServer(async function (req, res) {
       var rConc = Number(rb.checkConcurrency);
       if (isFinite(rConc) && rConc > 0) {
         rt.state.input.checkConcurrency = Math.max(1, Math.min(20, Math.floor(rConc)));
+      }
+      var rCrawlConc = Number(rb.crawlConcurrency);
+      if (isFinite(rCrawlConc) && rCrawlConc > 0) {
+        rt.state.input.crawlConcurrency = Math.max(1, Math.min(5, Math.floor(rCrawlConc)));
       }
       rt.state.stage = 'running';
       rt.state.error = '';
@@ -3782,6 +4142,7 @@ var server = http.createServer(async function (req, res) {
       }
       var ust = ut.state;
       var concIn = Number(ub2.checkConcurrency);
+      var crawlConcIn = Number(ub2.crawlConcurrency);
       if (stageName === 'crawl') {
         var kws = [];
         if (Array.isArray(ub2.keywords)) kws = ub2.keywords;
@@ -3790,10 +4151,11 @@ var server = http.createServer(async function (req, res) {
         if (!kws.length && ust.input && Array.isArray(ust.input.keywords)) kws = ust.input.keywords.slice();
         if (!kws.length) return sendJson(res, 400, { ok: false, error: 'Chưa nhập từ khóa nào cho ' + threadLabel(ut) + ' để cào lại.' });
         if (!ust.input) {
-          ust.input = { keywords: [], minSold: 0, minCommission: 0, productType: 'Cả hai', checkLimit: 0, checkConcurrency: CHECK_CONCURRENCY_DEFAULT, maxProducts: ut.maxProducts };
+          ust.input = { keywords: [], minSold: 0, minCommission: 0, productType: 'Cả hai', checkLimit: 0, checkConcurrency: CHECK_CONCURRENCY_DEFAULT, crawlConcurrency: 3, maxProducts: ut.maxProducts };
         }
         ust.input.keywords = kws;
         ust.input.maxProducts = ut.maxProducts;
+        if (isFinite(crawlConcIn) && crawlConcIn > 0) ust.input.crawlConcurrency = Math.max(1, Math.min(5, Math.floor(crawlConcIn)));
         if (ub2.minSold !== undefined) ust.input.minSold = Math.max(0, Number(ub2.minSold) || 0);
         if (ub2.minCommission !== undefined) ust.input.minCommission = Math.max(0, Number(ub2.minCommission) || 0);
         if (ub2.productType !== undefined && ['Nội địa', 'Ngoài nước (CB)', 'Cả hai'].indexOf(ub2.productType) !== -1) ust.input.productType = ub2.productType;

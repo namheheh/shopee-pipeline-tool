@@ -372,6 +372,7 @@
         </div>
         <div class="muted" id="kwAskMsg" style="min-height:16px; margin-top:6px"></div>
       </div>
+      <div id="claudeKwList" style="margin-top:12px"><div class="empty-note">Chưa có từ khóa nào — hỏi xin ở khung trên hoặc dùng Đào sâu.</div></div>
       <div class="tpl-block">
         <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">🔍 Đào sâu từ khóa</div>
         <div class="muted" style="margin-bottom:8px">Mở rộng 1 từ khóa gốc thành list liên quan/long-tail. List do Muse gợi ý — <b>không phải lượt tìm kiếm thật của Shopee</b>.</div>
@@ -382,7 +383,6 @@
         </div>
         <div class="muted" id="ddMsg" style="min-height:16px; margin-top:6px"></div>
       </div>
-      <div id="claudeKwList"><div class="empty-note">Chưa có từ khóa nào — hỏi xin ở khung trên hoặc dùng Đào sâu.</div></div>
     </div>
   </div>
   <div class="cpane" id="cpane-tools">
@@ -400,6 +400,13 @@
           <button class="btn-reset btn-small" id="btnM2aAdmin" type="button">🌐 Mở trang quản trị Muse2API</button>
         </div>
         <div class="m2a-state" id="m2aProcMsg"></div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:8px">
+          <label style="flex:1; min-width:128px; font-size:12.5px; color:#aeb8c4">Chat:
+            <select id="m2aChatAcc" style="width:100%; margin-top:3px"><option value="">Tự động</option></select></label>
+          <label style="flex:1; min-width:128px; font-size:12.5px; color:#aeb8c4">Từ khóa:
+            <select id="m2aKwAcc" style="width:100%; margin-top:3px"><option value="">Tự động</option></select></label>
+        </div>
+        <div class="muted" id="m2aAccMsg" style="min-height:14px; margin-top:2px"></div>
         <details id="m2aAdvanced" style="margin-top:10px">
           <summary style="cursor:pointer; font-size:12.5px; color:#aeb8c4">⚙ Cài đặt nâng cao (địa chỉ / API key / thư mục Muse2API)</summary>
           <div style="margin-top:8px">
@@ -487,6 +494,11 @@ function post(url, body) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body || {})
   }).then(function (r) { return r.json(); });
+}
+function clampCrawlConc(v) {
+  var n = Math.floor(Number(v) || 0);
+  if (!isFinite(n) || n <= 0) return 3;
+  return Math.max(1, Math.min(5, n));
 }
 function clampConc(v) {
   var n = Number(v);
@@ -598,10 +610,10 @@ var CLUSTER_HTML =
       '<div class="ck-result f-ck-result"></div>' +
     '</div>' +
     '<div>' +
-      '<label>Số sản phẩm tối đa mỗi từ khóa (maxProducts) — của luồng này</label>' +
+      '<label>Số trang cào mỗi từ khóa — của luồng này</label>' +
       '<select class="f-maxProducts">' +
-        '<option value="150">150</option><option value="300">300</option><option value="600">600</option>' +
-        '<option value="1200">1200</option><option value="max">max (cào tối đa đa chiều)</option>' +
+        '<option value="150">Trang 1</option><option value="300">Trang 2</option><option value="600">Trang 3</option>' +
+        '<option value="1200">Trang 4</option><option value="max">Tối đa</option>' +
       '</select>' +
       '<label style="margin-top:12px">Từ khóa (mỗi dòng 1 từ khóa, tối đa 20)</label>' +
       '<textarea class="f-keywords" rows="3" placeholder="mỗi dòng 1 từ khóa"></textarea>' +
@@ -612,6 +624,7 @@ var CLUSTER_HTML =
     '<div><label>Hoa hồng tối thiểu (SGD)</label><input class="f-minCommission" type="number" min="0" step="0.01" value="1"></div>' +
     '<div><label>Loại sản phẩm</label><select class="f-productType"><option>Nội địa</option><option>Ngoài nước (CB)</option><option>Cả hai</option></select></div>' +
     '<div><label>Luồng check ảnh song song (1–20)</label><input class="f-checkConcurrency" type="number" min="1" max="20" step="1" value="5"></div>' +
+    '<div><label>Từ khóa cào song song (1–5)</label><select class="f-crawlConcurrency"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option></select></div>' +
   '</div>' +
   '<div class="btns">' +
     '<button class="btn-run f-run" type="button">▶ Chạy</button>' +
@@ -622,7 +635,7 @@ var CLUSTER_HTML =
   '<div class="err-box f-err"></div>' +
   '<div class="stages">' +
     '<div class="stage st-wait" data-stage="crawl"><div class="t">① Cào<span class="badge b-wait">Chờ</span></div><div class="d">Chưa chạy.</div>' +
-      '<div class="stage-actions"><button class="btn-reset btn-small f-rerun-crawl" type="button" title="Cào lại từ đầu bằng từ khóa/cookie/maxProducts hiện tại trong ô nhập">↻ Cào lại</button>' +
+      '<div class="stage-actions"><button class="btn-reset btn-small f-rerun-crawl" type="button" title="Cào lại từ đầu bằng từ khóa/cookie/số trang cào hiện tại trong ô nhập">↻ Cào lại</button>' +
       '<button class="btn-stop btn-small f-stop-crawl" type="button" style="display:none">⏹ Dừng</button></div></div>' +
     '<div class="stage st-wait" data-stage="filter"><div class="t">② Lọc 3 tầng<span class="badge b-wait">Chờ</span></div><div class="d">Đã bán → Hoa hồng → Loại sản phẩm (AND).</div>' +
       '<div class="stage-actions"><button class="btn-reset btn-small f-rerun-filter" type="button" title="Lọc lại từ dữ liệu cào đã lưu bằng ngưỡng hiện tại — không gọi API cào">↻ Lọc lại</button>' +
@@ -672,7 +685,8 @@ function persistSettings(c) {
       minSold: c.els.minSold.value,
       minCommission: c.els.minCommission.value,
       productType: c.els.productType.value,
-      checkConcurrency: clampConc(c.els.checkConcurrency.value)
+      checkConcurrency: clampConc(c.els.checkConcurrency.value),
+      crawlConcurrency: clampCrawlConc(c.els.crawlConcurrency.value)
     };
     localStorage.setItem(LS_KEY, JSON.stringify(all));
   } catch (e) {}
@@ -686,6 +700,7 @@ function applySettings(c) {
     if (s.minCommission !== undefined) c.els.minCommission.value = s.minCommission;
     if (s.productType) c.els.productType.value = s.productType;
     if (s.checkConcurrency) c.els.checkConcurrency.value = clampConc(s.checkConcurrency);
+    if (s.crawlConcurrency) c.els.crawlConcurrency.value = clampCrawlConc(s.crawlConcurrency);
   } catch (e) {}
 }
 
@@ -730,6 +745,7 @@ function buildCluster(meta) {
       minCommission: q('.f-minCommission'),
       productType: q('.f-productType'),
       checkConcurrency: q('.f-checkConcurrency'),
+      crawlConcurrency: q('.f-crawlConcurrency'),
       run: q('.f-run'),
       resume: q('.f-resume'),
       stop: q('.f-stop'),
@@ -754,7 +770,7 @@ function buildCluster(meta) {
   }
   c.els.cookie.addEventListener('input', function () { c.cookieDirty = true; });
   c.els.maxProducts.addEventListener('change', function () { c.mpDirty = true; });
-  ['keywords', 'minSold', 'minCommission', 'productType', 'checkConcurrency'].forEach(function (k) {
+  ['keywords', 'minSold', 'minCommission', 'productType', 'checkConcurrency', 'crawlConcurrency'].forEach(function (k) {
     c.els[k].addEventListener('input', function () { persistSettings(c); });
     c.els[k].addEventListener('change', function () { persistSettings(c); });
   });
@@ -781,7 +797,8 @@ function buildCluster(meta) {
         minSold: Number(c.els.minSold.value) || 0,
         minCommission: Number(c.els.minCommission.value) || 0,
         productType: c.els.productType.value,
-        checkConcurrency: clampConc(c.els.checkConcurrency.value)
+        checkConcurrency: clampConc(c.els.checkConcurrency.value),
+        crawlConcurrency: clampCrawlConc(c.els.crawlConcurrency.value)
       });
     }).then(function (r) {
       if (r && !r.ok) alert(r.error || 'Không chạy được');
@@ -792,7 +809,7 @@ function buildCluster(meta) {
     persistSettings(c);
     Promise.resolve(ensureSaved(c)).then(function () {
       if (!c.tid) return null;
-      return post('/api/resume', { threadId: c.tid, checkConcurrency: clampConc(c.els.checkConcurrency.value) });
+      return post('/api/resume', { threadId: c.tid, checkConcurrency: clampConc(c.els.checkConcurrency.value), crawlConcurrency: clampCrawlConc(c.els.crawlConcurrency.value) });
     }).then(function (r) {
       if (r && !r.ok) alert(r.error || 'Không chạy tiếp được');
       refresh();
@@ -810,7 +827,7 @@ function buildCluster(meta) {
     persistSettings(c);
     Promise.resolve(ensureSaved(c)).then(function () {
       if (!c.tid) { alert('Chưa lưu được luồng này — hãy bấm "Lưu cấu hình" ở tab Kết nối API trước.'); return null; }
-      var body = { threadId: c.tid, stage: stageName, checkConcurrency: clampConc(c.els.checkConcurrency.value) };
+      var body = { threadId: c.tid, stage: stageName, checkConcurrency: clampConc(c.els.checkConcurrency.value), crawlConcurrency: clampCrawlConc(c.els.crawlConcurrency.value) };
       if (stageName === 'crawl') body.keywords = c.els.keywords.value;
       if (stageName === 'filter') {
         body.minSold = Number(c.els.minSold.value) || 0;
@@ -1134,6 +1151,7 @@ function renderThread(c, ps) {
     c.els.minCommission.value = ps.input.minCommission;
     c.els.productType.value = ps.input.productType;
     c.els.checkConcurrency.value = clampConc(ps.input.checkConcurrency);
+    if (ps.input.crawlConcurrency) c.els.crawlConcurrency.value = clampCrawlConc(ps.input.crawlConcurrency);
     c.restoredInput = true;
     persistSettings(c);
   }
@@ -1196,6 +1214,9 @@ function renderThread(c, ps) {
     if (s.crawl === 'running') headP = 'Đang cào từ khóa <b>' + curIdx + '/' + kwTot + '</b>';
     else headP = 'Đã cào <b>' + kwDone + '/' + kwTot + '</b> từ khóa';
     var lineP = headP + ' · Đã lấy: <b>' + ps.crawl.total + ' SP</b>';
+    if (s.crawl === 'running' && cp.parallel > 1 && cp.runningKeywords && cp.runningKeywords.length > 1) {
+      lineP += ' · Đang cào: <b>' + cp.runningKeywords.length + ' từ khóa song song</b>';
+    }
     if (ps.crawl.pagesReported > 0) lineP += ' · Trang đã cào: <b>' + ps.crawl.pagesFetched + '</b>';
     if (ps.crawl.startedAt) {
       var endMs = (s.crawl === 'running') ? Date.now()
@@ -1239,6 +1260,7 @@ function renderThread(c, ps) {
       '<div class="note-line">Đạt (mức C): có ≥ 1 ảnh và có mô tả sản phẩm.</div>';
     var detK = 'Kết quả từng link được lưu xuống đĩa ngay khi check xong — chạy tiếp sẽ không check lại link đã xong.';
     if (ps.input && ps.input.checkConcurrency) detK += ' Số luồng check song song: ' + clampConc(ps.input.checkConcurrency) + '.';
+    if (ps.input && ps.input.crawlConcurrency) detK += ' Từ khóa cào song song: ' + clampCrawlConc(ps.input.crawlConcurrency) + '.';
     dCheck += detHtml(c, 'check', detK);
     if (ps.filter.done && ps.check.total > ps.check.checked && s.check !== 'running') {
       dCheck += '<div class="note-line">Còn ' + (ps.check.total - ps.check.checked) + ' link chưa check — bấm "↻ Check tiếp / lại" trong thẻ này hoặc nút Chạy tiếp.</div>';
@@ -1409,6 +1431,7 @@ function setPanelOpen(open, save) {
   if (save !== false) { try { localStorage.setItem(PANEL_OPEN_KEY, open ? '1' : '0'); } catch (e) {} }
   if (open) {
     refreshBridge();
+    loadM2aAccounts(false); // làm mới options 2 ô ghim tài khoản theo máy này
     if (currentSubTab === 'chat') { var sc = $('claudeScroll'); if (sc) sc.scrollTop = sc.scrollHeight; }
   }
 }
@@ -1775,8 +1798,80 @@ $('btnM2aCheck').onclick = function () {
     $('m2aMsg').innerHTML = '<span class="' + info.cls + '">' + esc(r.message || info.txt) + '</span>';
     claudeSig = '';
     refreshBridge();
+    reloadMuse2apiCfg(); // key vừa kiểm tra OK đã được server tự lưu -> cập nhật hint masked ngay
+    loadM2aAccounts(true); // kiểm tra kết nối xong -> làm mới danh sách tài khoản
   }).catch(function (e) { $('m2aMsg').innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'; });
 };
+
+// --- Ghim tài khoản Muse2API theo làn (Chat / Từ khóa) ---
+// Options dựng ĐỘNG từ GET /api/muse2api/accounts của chính máy đang
+// chạy demo (không hardcode id/tên nào): máy có bao nhiêu tài khoản thì
+// hiện bấy nhiêu. Đổi select là LƯU NGAY qua /api/muse2api/account-pins.
+// Id ghim không còn trong danh sách (đã bị xoá phía Muse2API) -> select
+// tự rơi về Tự động + xoá ghim ma khỏi config + báo 1 dòng ngắn. Tài
+// khoản đã ghim đang TẮT -> giữ nguyên ghim, chỉ báo ngắn.
+var m2aAccLoadedAt = 0, m2aAccLoading = false;
+
+function fillM2aAccSelect(sel, accounts, pin) {
+  var cur = pin || '';
+  sel.innerHTML = '';
+  var optAuto = document.createElement('option');
+  optAuto.value = ''; optAuto.textContent = 'Tự động';
+  sel.appendChild(optAuto);
+  accounts.forEach(function (a) {
+    var o = document.createElement('option');
+    o.value = a.id;
+    o.textContent = a.name + (a.enabled ? '' : ' (đã tắt)');
+    sel.appendChild(o);
+  });
+  sel.value = cur;
+  if (sel.value !== cur) sel.value = ''; // pin không còn trong options -> Tự động
+}
+
+function saveM2aPins(note) {
+  var body = { chatAccountId: $('m2aChatAcc').value, keywordAccountId: $('m2aKwAcc').value };
+  post('/api/muse2api/account-pins', body).then(function (r) {
+    if (note) $('m2aAccMsg').textContent = note;
+  }).catch(function () {
+    $('m2aAccMsg').textContent = 'Không lưu được ghim tài khoản — thử lại sau.';
+  });
+}
+
+function loadM2aAccounts(force) {
+  if (m2aAccLoading) return;
+  if (!force && Date.now() - m2aAccLoadedAt < 20000) return;
+  m2aAccLoading = true;
+  fetch('/api/muse2api/accounts').then(function (r) { return r.json(); }).then(function (r) {
+    m2aAccLoading = false;
+    m2aAccLoadedAt = Date.now();
+    var msg = $('m2aAccMsg');
+    if (!r || !r.ok) {
+      // Không lấy được danh sách (dịch vụ chưa chạy/lỗi): select chỉ còn
+      // Tự động, giữ nguyên giá trị ghim đang chọn nếu có.
+      fillM2aAccSelect($('m2aChatAcc'), [], $('m2aChatAcc').value);
+      fillM2aAccSelect($('m2aKwAcc'), [], $('m2aKwAcc').value);
+      if (msg) msg.textContent = 'Chưa lấy được danh sách tài khoản Muse2API.';
+      return;
+    }
+    fillM2aAccSelect($('m2aChatAcc'), r.accounts || [], r.chatAccountId || '');
+    fillM2aAccSelect($('m2aKwAcc'), r.accounts || [], r.keywordAccountId || '');
+    var notes = [];
+    var cleared = false;
+    if (r.chatStale) { $('m2aChatAcc').value = ''; notes.push('Tài khoản ghim cho Chat đã bị xoá — đã về Tự động.'); cleared = true; }
+    if (r.keywordStale) { $('m2aKwAcc').value = ''; notes.push('Tài khoản ghim cho Từ khóa đã bị xoá — đã về Tự động.'); cleared = true; }
+    if (r.chatDisabled) notes.push('Tài khoản ghim cho Chat đang tắt.');
+    if (r.keywordDisabled) notes.push('Tài khoản ghim cho Từ khóa đang tắt.');
+    if (msg) msg.textContent = notes.join(' ');
+    if (cleared) saveM2aPins(notes.join(' ')); // xoá ghim ma khỏi config
+  }).catch(function () {
+    m2aAccLoading = false;
+    var msg = $('m2aAccMsg');
+    if (msg) msg.textContent = 'Chưa lấy được danh sách tài khoản Muse2API.';
+  });
+}
+
+$('m2aChatAcc').addEventListener('change', function () { saveM2aPins(''); });
+$('m2aKwAcc').addEventListener('change', function () { saveM2aPins(''); });
 
 function claudeEnqueue(prompt, opts) {
   var body = { prompt: prompt };
@@ -1915,7 +2010,9 @@ function renderClaudeKeywords(st, hist) {
     return '<option value="' + esc(c.tid || '') + '">' + esc(clusterName(c)) + '</option>';
   }).join('');
   var blocks = [];
-  hist.forEach(function (h) {
+  // Khối MỚI NHẤT đứng ĐẦU vùng chứa (ngay dưới khung Hỏi xin từ khóa) để
+  // người dùng thấy ngay kết quả vừa xong mà không phải cuộn xuống cuối.
+  hist.slice().reverse().forEach(function (h) {
     if (h.role === 'user') return;
     var kws = h.keywords || [];
     if (h.jobId && kws.length) claudeKwByJob[h.jobId] = kws;

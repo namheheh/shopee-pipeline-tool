@@ -15,7 +15,7 @@ Chạy hoàn toàn bằng Node.js thuần, **không cần cài thêm thư viện
   muse.ai) để xin từ khoá theo ngành / đào sâu
   từ khóa rồi đẩy sang ô từ khóa của luồng — chi tiết ở mục "Chat Bot Muse AI" bên dưới.
 - Mỗi tab **Luồng N** mở ra **trang riêng của luồng đó**, chứa **toàn bộ thông số riêng**:
-  cookie Shopee (+ proxy), maxProducts, từ khóa, ngưỡng lọc (đã bán tối thiểu, hoa hồng tối thiểu,
+  cookie Shopee (+ proxy), số trang cào, từ khóa, ngưỡng lọc (đã bán tối thiểu, hoa hồng tối thiểu,
   loại sản phẩm), số luồng check ảnh song song, tiến trình, nhật ký, nút **Chạy / Chạy tiếp /
   Dừng / Làm mới**, nút **× Xóa luồng** và **nút tải file cuối riêng**.
 - Ấn **＋ Thêm luồng** ở cuối thanh tab: tạo luồng mới và **tự chuyển sang trang của luồng đó**.
@@ -69,7 +69,7 @@ Nếu mở `start.bat` mà thấy báo **demo đang chạy sẵn** (server cũ v
    ⚠ Cookie coi như mật khẩu: **không dán cookie vào chat hay nơi công cộng**. Cookie từng bị lộ
    thì hãy đăng xuất Shopee (mọi thiết bị) rồi đăng nhập lại để được cấp cookie mới.
 3. **Kiểm tra cookie (từng luồng):** mỗi trang luồng có nút **🍪 Kiểm tra cookie** — hệ thống gọi thử API
-   đối tác bằng cookie của luồng đó (1 lượt cào nhỏ, maxProducts=150) và báo ngay:
+   đối tác bằng cookie của luồng đó (1 lượt cào nhỏ ở mức Trang 1 — maxProducts=150) và báo ngay:
    **cookie còn SỐNG** / **cookie đã CHẾT** / **chưa kết luận được** (khi đó biết chắc khi cào thật).
    Lưu ý: kiểm tra **tốn 1 lượt cào nhỏ** trong hạn mức của gói.
 4. Bấm **Lưu cấu hình**. Key + cookie các luồng được lưu vào file `config.local.json`
@@ -81,10 +81,18 @@ Nếu mở `start.bat` mà thấy báo **demo đang chạy sẵn** (server cũ v
    và báo rõ đang thiếu key hay thiếu cookie. Nhập/Lưu xong thì bấm **Chạy tiếp** trong trang
    của luồng đó. Các luồng khác không bị ảnh hưởng.
 
-### Lượt chạy đầu tiên — để maxProducts = 150
+### Lượt chạy đầu tiên — để mức Trang 1
 
-- Lượt đầu hãy chọn **maxProducts = 150** (mức mặc định trong trang luồng) và 1 từ khóa cho nhanh.
-  Ổn rồi mới tăng lên (300 / 600 / 1200 / max).
+- Độ sâu cào chọn theo **trang** trong trang luồng. Đối chiếu giá trị kỹ thuật bên dưới
+  (giữ nguyên như trước, chỉ đổi cách gọi): **Trang 1 = 150 SP/từ khóa**, **Trang 2 = 300**,
+  **Trang 3 = 600**, **Trang 4 = 1200**, **Tối đa = max** (cào hết các trang).
+- Lượt đầu hãy chọn **Trang 1** (mức mặc định trong trang luồng) và 1 từ khóa cho nhanh.
+  Ổn rồi mới tăng lên (Trang 2 / Trang 3 / Trang 4 / Tối đa).
+- Ô **"Từ khóa cào song song (1–5)"** (mặc định 3): số từ khóa được cào CÙNG LÚC
+  trong 1 luồng cho nhanh hơn. Kết quả gộp vẫn theo đúng thứ tự danh sách từ khóa
+  như khi cào lần lượt; 1 từ khóa lỗi thì demo ngừng cào thêm từ khóa mới, các từ
+  đang cào dở được lưu lại, bấm **Chạy tiếp** để cào nốt các từ chưa xong. Chọn 1
+  = cào lần lượt từng từ khóa như trước.
 - Response gốc của các lượt cào của từng luồng (mỗi từ khóa 1 response, tích lũy
   trong cùng 1 file) được lưu nguyên văn ở
   **`state/last-api-raw-<id luồng>.json`** (chỉ chứa dữ liệu API trả về — **không chứa key,
@@ -235,6 +243,31 @@ Lưu ý sau khi đổi key:
 - Nếu Muse2API **chưa cài** trên máy, nút này vẫn đổi được key phía
   demo; khi Muse2API được cài/chạy lần tới, demo tự ghi key đó vào
   `.env` của nó như thường lệ.
+
+### Tự khớp lại key khi nối lại (từ bản 2026.12.10-13)
+
+Sau khi demo khởi động lại (kể cả tự khởi động lại sau cập nhật), nếu
+dịch vụ Muse2API vẫn đang chạy nhưng key trong cấu hình demo bị từ
+chối (401 — thường vì key thủ công đã cũ), demo **tự đọc key trong
+file `.env` của Muse2API và thử lại**: key `.env` dùng được thì demo
+tự nhận key đó làm key chung, bạn không phải nhập lại gì cả. Chỉ khi
+cả hai key đều sai demo mới báo lỗi key như trước. Key trong cấu hình
+vốn đang đúng thì demo không đụng vào.
+
+### Chia tài khoản Muse2API theo việc: Chat / Từ khóa (từ bản 2026.12.10-13)
+
+Nếu Muse2API của bạn có **2 tài khoản Muse trở lên**, bạn có thể
+ghim mỗi loại việc một tài khoản để chúng chạy **song song** không
+chặn nhau: trong tab **🧰 Công cụ**, ngay dưới hàng nút của khối
+Muse2API có 2 ô chọn **Chat:** và **Từ khóa:** — danh sách tài khoản
+được lấy trực tiếp từ Muse2API trên máy bạn (máy có tài khoản nào
+hiện tài khoản đó, không có gì cài sẵn). Để **Tự động** là Muse2API
+tự chọn như trước. Việc "từ khóa" (xin từ khóa ở tab 🔑 + đào sâu)
+chạy ở làn riêng song song với chat thường; hai làn ghim **cùng một**
+tài khoản thì tự xếp hàng chờ nhau cho an toàn. Tài khoản đã ghim mà
+bị xoá phía Muse2API thì ô chọn tự về **Tự động** kèm một dòng báo;
+tài khoản đang tắt thì ô chọn báo ngắn để bạn chọn lại hoặc bật lên
+trong trang quản trị Muse2API.
 
 ### Mở popup + trạng thái kết nối
 
@@ -425,7 +458,7 @@ chạy có thêm nút **⏹ Dừng** nhỏ — cùng hành động dừng toàn 
 chính). Chạy lại bước nào thì bước đó dùng **giá trị hiện tại đang hiện trong
 các ô nhập** phía trên, không dùng giá trị cũ của lần chạy trước:
 
-- **↻ Cào lại** (thẻ Cào): cào lại từ đầu bằng từ khóa / cookie / maxProducts
+- **↻ Cào lại** (thẻ Cào): cào lại từ đầu bằng từ khóa / cookie / số trang cào
   hiện tại. Dữ liệu cào mới **thay** dữ liệu cào cũ; các bước sau (Lọc, Check)
   quay về trạng thái chờ. Kết quả check ảnh cũ **vẫn được giữ theo link** để
   tái dùng sau khi lọc lại — sản phẩm còn xuất hiện sau lọc sẽ không phải
