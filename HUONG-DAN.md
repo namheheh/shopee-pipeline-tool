@@ -433,6 +433,55 @@ Format response thật của API **đã được kiểm chứng** bằng file re
 - **Đổi địa chỉ API đối tác:** đặt biến môi trường `PARTNER_API_BASE` trước khi chạy
   (vd `PARTNER_API_BASE=http://localhost:9000 node server.js`) để trỏ demo sang máy chủ API
   khác/máy chủ test; không đặt thì dùng mặc định `https://viet69.phmax.vn`.
+- **Đổi địa chỉ GitHub API (cho tự cập nhật):** biến môi trường `GITHUB_API_BASE`
+  (mặc định `https://api.github.com`); timeout gọi GitHub: `GITHUB_TIMEOUT_MS` (mặc định 60000 ms).
+
+## Cập nhật tự động qua GitHub
+
+Khối **"🔄 Cập nhật tự động qua GitHub"** nằm trong tab **Kết nối API**, ngay dưới khối nhập key.
+Phiên bản hiện tại của bản demo đang chạy được ghi trong file `VERSION` ở thư mục gốc và hiện ngay đầu khối này.
+
+### Thiết lập (làm 1 lần)
+
+1. Nhập **Repo GitHub** dạng `owner/tên-repo` (dán cả URL `https://github.com/owner/tên-repo` cũng được).
+2. Nếu repo để **Private**: nhập **GitHub Token** có quyền **đọc nội dung repo** (fine-grained token:
+   quyền *Contents: Read-only* trên đúng repo đó; hoặc classic token có scope `repo`). Repo **Public** thì không cần token.
+   Token được lưu trong `config.local.json` trên máy này giống API key đối tác — giao diện **không bao giờ hiện lại
+   nguyên văn token** (chỉ hiện trạng thái đã lưu + vài ký tự che), và token không được gửi đi đâu ngoài GitHub.
+   Muốn xóa token đã lưu: hiện tại hãy sửa trực tiếp file `config.local.json` (xóa giá trị `githubToken`).
+3. Công tắc **"Tự kiểm tra cập nhật khi mở web"** (mặc định bật): mỗi lần mở trang, demo tự hỏi GitHub
+   xem có bản mới không; có thì nút **⬇ Cập nhật ngay** tự hiện ra trong khối này.
+
+### Cách hoạt động
+
+- **Kiểm tra cập nhật:** demo đọc *Release mới nhất* của repo. Số phiên bản lấy từ **tag** của release
+  (vd `2026.12.10-2`) và so với file `VERSION` hiện tại — mới hơn thì báo "Có bản mới" kèm ghi chú phát hành.
+  Repo chưa có release nào thì báo rõ "chưa có bản phát hành nào" (bản mới phải được đăng dạng Release,
+  đính kèm asset tên `shopee-pipeline-demo.zip`; nếu release không có asset đó, demo dùng tạm zipball mã nguồn của tag).
+- **Cập nhật ngay:** chỉ chạy khi **không có luồng nào đang chạy** (đang chạy thì bị từ chối — hãy Dừng/đợi xong trước).
+  Trình tự: tải gói zip của release → giải nén bằng bộ giải nén tích sẵn trong demo (không cần máy có unzip) →
+  **sao lưu toàn bộ code hiện tại** vào `backup/<phiên bản cũ>-<thời gian>` → thay **chỉ các file code**
+  (`server.js`, `public/`, `xlsx-mini.js`, `HUONG-DAN.md`, `start.bat`, `VERSION`, `muse-bridge-extension/`) →
+  tự kiểm tra cú pháp `server.js` mới.
+- **Những thứ KHÔNG BAO GIỜ bị đụng vào khi cập nhật:** `config.local.json` (key, cookie, token, cài đặt)
+  và toàn bộ thư mục `state/` (phiên chạy, dữ liệu đã cào/check của mọi luồng) — kể cả khi gói mới có chứa
+  các file đó, demo cũng bỏ qua.
+
+### Sao lưu & khôi phục
+
+- Mỗi lần cập nhật, code cũ được sao lưu vào thư mục `backup/` — giữ tối đa **3 bản gần nhất**, bản cũ hơn tự bị xóa.
+- Nếu `server.js` của bản mới **lỗi cú pháp**, demo **tự khôi phục ngay từ bản sao lưu vừa tạo** và báo lỗi rõ ràng —
+  bạn không cần làm gì thêm.
+- Muốn quay về bản cũ thủ công: tắt server, chép các file code từ thư mục `backup/<bản muốn về>/` đè trở lại
+  thư mục demo, rồi mở lại server.
+
+### Giới hạn hiện tại (đọc kỹ)
+
+- **Cập nhật xong phải TẮT server rồi MỞ LẠI** (chạy lại `start.bat` hoặc `node server.js`) mới chạy code mới —
+  tiến trình đang chạy vẫn giữ code cũ trong bộ nhớ, demo **không tự khởi động lại tiến trình**.
+- Lỗi thường gặp: *"Không thấy repo hoặc token sai/thiếu quyền"* — repo Private mà thiếu/sai token cũng cho
+  đúng thông báo này (GitHub cố tình trả 404 để giấu repo Private); *"repo chưa có bản phát hành nào"* —
+  repo có code nhưng chưa ai đăng Release.
 
 ## Chưa có / lưu ý
 
@@ -447,6 +496,7 @@ Format response thật của API **đã được kiểm chứng** bằng file re
 ```
 shopee-pipeline-demo/
   server.js                          <- server + toàn bộ logic dây chuyền đa luồng + cầu nối Muse.ai
+  VERSION                            <- số phiên bản của bản demo này (dùng cho tự cập nhật qua GitHub)
   public/index.html                  <- giao diện dạng tab (mỗi luồng 1 trang riêng + tab Kết nối API + tab Chat Bot Muse)
   xlsx-mini.js                       <- bộ xuất file .xlsx (mượn từ tool Check Ảnh)
   muse-bridge-extension/             <- extension Chrome cầu nối sang tab muse.ai (cho tab Chat Bot Muse)
@@ -457,7 +507,8 @@ shopee-pipeline-demo/
   state/thread-<id luồng>.json       <- tiến độ của TỪNG luồng (tự sinh khi chạy, 1 file/luồng)
   state/last-api-raw-<id luồng>.json <- response gốc các lượt cào của từng luồng, mỗi từ khóa 1 mục (tự sinh, không chứa key/cookie)
   state/muse-bridge.json            <- hàng đợi job + lịch sử chat Muse + câu hỏi mẫu tự thêm + form trả lời mặc định (tự sinh khi dùng tab Chat Bot)
-  config.local.json                  <- apiKey + mảng threads (cookie/maxProducts từng luồng) của BẠN (tự sinh khi bấm Lưu — KHÔNG có trong file zip, đừng chia sẻ)
+  config.local.json                  <- apiKey + mảng threads (cookie/maxProducts từng luồng) + cài đặt cập nhật GitHub (repo/token) của BẠN (tự sinh khi bấm Lưu — KHÔNG có trong file zip, đừng chia sẻ)
+  backup/                            <- bản sao lưu code cũ sau mỗi lần tự cập nhật (tự sinh, giữ tối đa 3 bản)
   HUONG-DAN.md                       <- file này
   start.bat                          <- nhấp đúp để chạy trên Windows
 ```
