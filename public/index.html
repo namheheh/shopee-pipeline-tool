@@ -113,7 +113,7 @@
   .adv-settings > summary { cursor: pointer; padding: 9px 12px; font-size: 13px; font-weight: 700; color: #cfd6df; list-style: none; }
   .adv-settings > summary::-webkit-details-marker { display: none; }
   .adv-settings .adv-body { padding: 0 12px 12px; }
-  /* Tab Chat Bot Muse — khung chat lái phiên muse.ai qua extension */
+  /* Popup Chat Bot Muse — khung chat gọi Muse2API (API cục bộ) */
   .chat-box { display: flex; flex-direction: column; gap: 9px; max-height: 520px; overflow: auto; border: 1px solid #2a3242; border-radius: 10px; padding: 14px; background: #141a23; margin-top: 12px; }
   .chat-box .empty { color: #8b96a5; font-size: 13px; text-align: center; padding: 12px 0; }
   .msg { max-width: 86%; padding: 9px 13px; border-radius: 12px; font-size: 13.5px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
@@ -144,14 +144,9 @@
   .dd-group-head .gname { font-weight: 700; color: #cfd6df; }
   .mini-link { background: none; border: 0; color: #6aa5ec; cursor: pointer; font-size: 12px; padding: 1px 3px; font-weight: 600; }
   .mini-link:hover { color: #ff7a59; }
-  /* Nút "Kết nối Muse" một chạm (trong header popup chat) */
-  .btn-connect { font-size: 13.5px; font-weight: 700; padding: 8px 14px; border-radius: 8px; border: 1.5px solid #2673dd; background: #2673dd; color: #fff; cursor: pointer; white-space: nowrap; }
-  .btn-connect:hover { background: #1f63c4; }
-  .btn-connect:disabled { cursor: default; opacity: .9; }
-  .btn-connect.st-waiting { background: #8a6a1f; border-color: #8a6a1f; animation: pulse 1.4s infinite; }
-  .btn-connect.st-maybe { background: #232b38; border-color: #8a6a1f; color: #f3d9a4; }
-  .btn-connect.st-connected { background: #1e9e62; border-color: #1e9e62; color: #fff; animation: none; }
-  #claudeSetup.flash { outline: 2px solid #f0a020; outline-offset: 2px; }
+  /* Khối cấu hình Muse2API trong tab Công cụ của popup chat */
+  #claudeApiLine { font-size: 11.5px; margin-bottom: 8px; line-height: 1.5; }
+  .m2a-state { font-size: 12.5px; line-height: 1.55; margin-top: 8px; }
   /* Popup mini chat Muse — nổi góc dưới-phải (thay cho tab toàn trang cũ) */
   #chatFab { position: fixed; right: 18px; bottom: 18px; z-index: 200; display: inline-flex; align-items: center; gap: 8px; background: #2673dd; color: #fff; border: 0; border-radius: 999px; padding: 12px 18px; font-size: 14.5px; font-weight: 700; cursor: pointer; box-shadow: 0 6px 22px rgba(0,0,0,.45); }
   #chatFab:hover { background: #1f63c4; }
@@ -169,7 +164,6 @@
   .claude-icon-btn { background: transparent; border: 1px solid transparent; color: #aeb8c4; width: 28px; height: 28px; padding: 0; border-radius: 8px; font-size: 15px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: none; }
   .claude-icon-btn:hover { background: #2d3646; color: #fff; }
   #claudePanel .keyinfo { font-size: 12px; margin-top: 6px; }
-  #claudeConnectHint { font-size: 12px; color: #9aa5b3; margin-top: 6px; line-height: 1.5; }
   .claude-scroll { flex: 1; overflow-y: auto; padding: 12px; min-height: 0; scrollbar-width: thin; scrollbar-color: #3a4557 transparent; }
   .claude-scroll::-webkit-scrollbar { width: 6px; }
   .claude-scroll::-webkit-scrollbar-thumb { background: #3a4557; border-radius: 3px; }
@@ -341,6 +335,7 @@
   </div>
   <div class="cpane active" id="cpane-chat">
     <div class="claude-scroll" id="claudeScroll">
+      <div id="claudeApiLine" style="display:none"></div>
       <div id="claudeQueue" style="display:none"></div>
       <div class="chat-box" id="claudeChat"><div class="empty">Chưa có cuộc trò chuyện nào.<br>Gõ prompt bên dưới hoặc bấm 1 nút xin từ khoá ở phía dưới.</div></div>
     </div>
@@ -353,7 +348,7 @@
         <span id="claudeCustomPresets" style="display:contents"></span>
       </div>
       <div class="chat-input-row">
-        <textarea id="claudeInput" rows="1" placeholder="Chat với Muse.ai… (Enter để gửi, Shift+Enter để xuống dòng)"></textarea>
+        <textarea id="claudeInput" rows="1" placeholder="Chat với Muse (qua Muse2API)… (Enter để gửi, Shift+Enter để xuống dòng)"></textarea>
         <div class="col">
           <button class="btn-run" id="btnClaudeSend" type="button">Gửi</button>
         </div>
@@ -364,7 +359,7 @@
     <div class="claude-scroll">
       <div class="tpl-block" style="margin-top:0">
         <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">🔍 Đào sâu từ khóa</div>
-        <div class="muted" style="margin-bottom:8px">Từ <b>1 từ khóa gốc</b>, nhờ Muse.ai mở rộng thành list từ khóa <b>liên quan / long-tail</b> theo nhóm chủ đề để có thêm từ khóa đem đi cào. Lưu ý: đây là list do Muse.ai nghĩ ra theo hiểu biết của nó — <b>không phải dữ liệu lượt tìm kiếm thật của Shopee</b>; từ nào cào ra sản phẩm/hoa hồng hay không thì phải cào thử mới biết.</div>
+        <div class="muted" style="margin-bottom:8px">Từ <b>1 từ khóa gốc</b>, nhờ Muse mở rộng thành list từ khóa <b>liên quan / long-tail</b> theo nhóm chủ đề để có thêm từ khóa đem đi cào. Lưu ý: đây là list do Muse nghĩ ra theo hiểu biết của nó — <b>không phải dữ liệu lượt tìm kiếm thật của Shopee</b>; từ nào cào ra sản phẩm/hoa hồng hay không thì phải cào thử mới biết.</div>
         <div class="dd-row">
           <input id="ddSeed" placeholder="Từ khóa gốc — VD: steam mop" style="flex:1; min-width:150px">
           <input id="ddCount" type="number" min="5" max="100" step="1" value="30" title="Số lượng từ khóa mong muốn" style="width:84px">
@@ -377,35 +372,38 @@
   </div>
   <div class="cpane" id="cpane-tools">
     <div class="claude-scroll">
-      <div class="keyinfo" id="claudeStatus" style="margin-top:0">Đang kiểm tra kết nối extension…</div>
-      <div style="margin-top:8px">
-        <button type="button" class="btn-connect" id="btnClaudeConnect">🔗 Kết nối Muse</button>
+      <div class="keyinfo" id="claudeStatus" style="margin-top:0">Đang kiểm tra trạng thái Muse2API…</div>
+      <div class="tpl-block">
+        <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">🔌 Kết nối Muse2API</div>
+        <div class="muted" style="margin-bottom:8px">Chat Bot gọi thẳng <b>Muse2API</b> chạy trên máy của bạn — từ bản này <b>KHÔNG cần extension, KHÔNG cần mở tab muse.ai</b> (Muse2API tự lo phiên tài khoản Muse của nó). Chuẩn bị 1 lần: <b>mở app Muse2API</b> → trong trang quản trị của nó, <b>import cookie tài khoản Muse</b> → lấy <b>API key dạng m2a_...</b> dán vào đây.</div>
+        <div class="muted" style="margin-bottom:4px">Địa chỉ Muse2API:</div>
+        <input id="m2aBase" placeholder="http://localhost:18610" autocomplete="off">
+        <div class="muted" style="margin:8px 0 4px">API key Muse2API (dạng m2a_...):</div>
+        <input id="m2aKey" type="password" placeholder="Dán key m2a_... — để trống = giữ key đã lưu" autocomplete="off">
+        <div class="muted" id="m2aKeyHint" style="margin-top:4px"></div>
+        <div class="btns" style="margin-top:8px">
+          <button class="btn-resume btn-small" id="btnM2aSave" type="button">💾 Lưu cấu hình</button>
+          <button class="btn-run btn-small" id="btnM2aCheck" type="button">🔍 Kiểm tra kết nối</button>
+        </div>
+        <div class="m2a-state" id="m2aMsg"></div>
       </div>
-      <div id="claudeConnectHint">Bấm “Kết nối Muse” để bắt đầu — nút sẽ mở sẵn tab Muse.ai cho bạn. Việc <b>đăng nhập luôn do chính bạn thực hiện trên trang muse.ai chính thức</b>; web demo này không chạm vào mật khẩu Muse của bạn.</div>
-      <div class="warn" id="claudeSetup" style="display:none">
-        <b>Chưa thấy extension kết nối.</b> Làm 2 bước sau:<br>
-        1) Cài extension: mở <code>chrome://extensions</code> → bật <b>Chế độ nhà phát triển (Developer mode)</b> →
-        bấm <b>Load unpacked</b> → chọn thư mục <code>muse-bridge-extension</code> trong thư mục demo này.<br>
-        2) Mở sẵn <b>1 tab https://muse.ai</b> và <b>đăng nhập</b> tài khoản Muse của bạn trong tab đó — giữ tab mở khi chat.
-      </div>
-      <p class="hint">Xin từ khoá theo ngành từ Muse.ai rồi <b>đẩy thẳng sang ô từ khóa của luồng</b> để cào.
-        Cơ chế: demo ở localhost <b>không tự chạm được vào trang muse.ai</b> — cần extension cầu nối
-        <code>muse-bridge-extension</code> chạy trên tab Muse.ai <b>đã đăng nhập của chính bạn</b>: extension nhận prompt
-        từ demo, gõ vào khung chat Muse.ai, chờ trả lời xong rồi gửi kết quả về đây. Đây là cơ chế
-        <b>không chính thống</b> (tự động hoá giao diện web) — đọc kỹ cảnh báo trong HUONG-DAN.md trước khi dùng.</p>
+      <p class="hint">Xin từ khoá theo ngành từ Muse rồi <b>đẩy thẳng sang ô từ khóa của luồng</b> để cào.
+        Cơ chế: demo gửi prompt tới <b>Muse2API</b> (server chạy trên máy bạn, mặc định
+        <code>http://localhost:18610</code>) và nhận câu trả lời về — Muse2API tự xử lý phiên
+        trình duyệt/tài khoản Muse của nó. Demo chỉ cần <b>Muse2API đang chạy</b> là chat được.</p>
       <div class="tpl-block">
         <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-bottom:6px">
           <input type="checkbox" id="replyFormEnabled" style="width:auto; margin:0"> Form trả lời mặc định — đang <span id="replyFormState">tắt</span>
         </label>
         <textarea id="replyFormText" rows="2" placeholder="VD: Trả lời dạng danh sách đánh số, tiếng Anh, không giải thích thêm."></textarea>
-        <div class="muted" style="margin-top:5px">Khi bật, đoạn form này được <b>tự nối vào cuối MỌI prompt gửi đi</b> (gõ tay hay bấm nút mẫu). Lịch sử chat chỉ hiện prompt gốc của bạn cho gọn — Muse.ai vẫn nhận đủ cả phần form. Form được lưu bền trên máy này.</div>
+        <div class="muted" style="margin-top:5px">Khi bật, đoạn form này được <b>tự nối vào cuối MỌI prompt gửi đi</b> (gõ tay hay bấm nút mẫu). Lịch sử chat chỉ hiện prompt gốc của bạn cho gọn — Muse vẫn nhận đủ cả phần form. Form được lưu bền trên máy này.</div>
         <div class="muted" id="replyFormMsg" style="min-height:16px"></div>
       </div>
       <div class="tpl-block">
         <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">＋ Câu hỏi mẫu của bạn</div>
         <div class="muted" style="margin-bottom:8px">Tự thêm nút mẫu riêng: nhập <b>nhãn nút</b> + <b>nội dung câu hỏi đầy đủ</b> rồi bấm Thêm — nút mới hiện ngay cùng hàng với 4 nút có sẵn (4 nút có sẵn là cố định, không sửa/xóa được). Mẫu của bạn có nút ✎ sửa và × xóa nhỏ bên cạnh, được lưu bền trên máy này.</div>
         <input id="tplLabel" placeholder="Nhãn nút — VD: Xin 30 từ khoá Đồ chơi SG">
-        <textarea id="tplPrompt" rows="2" placeholder="Nội dung câu hỏi đầy đủ sẽ gửi cho Muse.ai — VD: Give me a numbered list of 30 toy keywords on Shopee Singapore (English only, no explanation)" style="margin-top:8px"></textarea>
+        <textarea id="tplPrompt" rows="2" placeholder="Nội dung câu hỏi đầy đủ sẽ gửi cho Muse — VD: Give me a numbered list of 30 toy keywords on Shopee Singapore (English only, no explanation)" style="margin-top:8px"></textarea>
         <div class="btns" style="margin-top:8px">
           <button class="btn-resume btn-small" id="btnTplAdd" type="button">＋ Thêm câu hỏi mẫu</button>
           <button class="btn-reset btn-small" id="btnTplCancel" type="button" style="display:none">Hủy sửa</button>
@@ -1312,11 +1310,11 @@ function refresh() {
   }).catch(function () {});
 }
 
-// ------------------------- CHAT BOT CLAUDE (cầu nối muse.ai) -------------------------
-// UI chỉ nói chuyện với server demo: enqueue prompt vào HÀNG ĐỢI ->
-// extension trên tab muse.ai tự lấy job, gõ vào Muse.ai, trả kết quả về
-// -> server trích sẵn danh sách từ khóa từ câu trả lời (danh sách đánh số /
-// gạch đầu dòng) -> UI hiện chip + nút "Đẩy thẳng sang ô từ khóa của
+// ------------------------- CHAT BOT CLAUDE (qua Muse2API) -------------------------
+// UI chỉ nói chuyện với server demo: enqueue prompt vào HÀNG ĐỢI -> server
+// TỰ gọi Muse2API (API cục bộ trên máy người dùng) xử lý lần lượt từng
+// job -> server trích sẵn danh sách từ khóa từ câu trả lời (danh sách đánh
+// số / gạch đầu dòng) -> UI hiện chip + nút "Đẩy thẳng sang ô từ khóa của
 // Luồng đã chọn" (dùng mergeHotKeywords để khử trùng với ô từ khóa).
 
 var CLAUDE_PRESETS = {
@@ -1418,82 +1416,85 @@ function updateKwBadge(hist) {
   }
 }
 
-// ------------------ Nút "🔗 Kết nối Muse" một chạm ------------------
-// Suy trạng thái CHỈ từ 3 cờ của /api/muse-bridge/status (hàm thuần):
-//   noext     : chưa thấy extension -> bấm nút = làm nổi bật hộp hướng
-//               dẫn cài trong tab Công cụ (Chrome bắt cài tay đúng 1 lần
-//               duy nhất — KHÔNG nút nào cài thay được).
-//   notab     : có extension, chưa mở tab muse.ai -> bấm = mở tab muse.ai.
-//   login     : tab đã mở nhưng CHƯA đăng nhập -> bấm = mở tab muse.ai +
-//               nhắc đăng nhập TRÊN TRANG CHÍNH THỨC của Muse (không
-//               tồn tại API đăng nhập Muse cho web bên ngoài — demo
-//               không bao giờ chạm vào mật khẩu của người dùng).
-//   maybe     : ext + tab đều có nhưng loggedIn chưa xác định (null) ->
-//               "có vẻ đã sẵn sàng", KHÔNG khẳng định đã kết nối.
-//   connected : cả 3 cờ đều tốt -> đã kết nối thật, nút khóa màu xanh.
-function claudeConnectState(st) {
-  st = st || {};
-  if (!st.extensionConnected) return 'noext';
-  if (!st.museTabOpen) return 'notab';
-  if (st.loggedIn === false) return 'login';
-  if (st.loggedIn === true) return 'connected';
-  return 'maybe';
-}
-var CLAUDE_CONNECT_LABELS = {
-  noext: '🔗 Kết nối Muse',
-  notab: '🔗 Kết nối Muse — mở tab Muse.ai',
-  login: '🔗 Kết nối Muse — đăng nhập trong tab Muse.ai',
-  maybe: '🟡 Có vẻ đã sẵn sàng — mở Muse.ai để chắc chắn',
-  connected: '✅ Đã kết nối Muse'
+// ------------------ Trạng thái kết nối Muse2API ------------------
+// Server demo gọi thẳng Muse2API (không còn extension). Trạng thái lấy
+// từ /api/muse-bridge/status: apiState ∈ ok | unreachable | badkey |
+// noaccount | unknown | unset — mỗi trạng thái có câu chữ + hướng dẫn
+// riêng, hiện ở tab 🧰 Công cụ, dòng cảnh báo ở tab 💬 Chat và chấm trạng
+// thái trên nút nổi (ok = xanh lá; lỗi hẳn = đỏ; chưa rõ = xám).
+var M2A_STATE_TEXT = {
+  ok: { cls: 'ok', txt: '✔ Đã kết nối Muse2API — sẵn sàng chat.' },
+  unset: { cls: 'no', txt: '✘ Chưa cấu hình Muse2API — nhập địa chỉ + API key m2a_... ở khối 🔌 Kết nối Muse2API bên dưới rồi bấm Lưu.' },
+  unreachable: { cls: 'no', txt: '✘ Không gọi được Muse2API — hãy mở app Muse2API trên máy bạn trước.' },
+  badkey: { cls: 'no', txt: '✘ API key bị Muse2API từ chối — kiểm tra lại key m2a_... trong trang quản trị Muse2API.' },
+  noaccount: { cls: 'no', txt: '✘ Muse2API chưa có tài khoản Muse khả dụng — mở trang quản trị Muse2API và import cookie tài khoản Muse trước.' },
+  unknown: { cls: 'muted', txt: 'Chưa rõ trạng thái Muse2API — bấm "🔍 Kiểm tra kết nối" ở tab 🧰 Công cụ để biết chắc.' }
 };
-var CLAUDE_CONNECT_HINTS = {
-  noext: 'Chưa thấy extension cầu nối. Bấm nút để xem bước cài extension — Chrome bắt buộc cài thủ công đúng 1 lần duy nhất, không nút nào cài thay được.',
-  notab: 'Extension đã sẵn sàng nhưng chưa có tab Muse.ai nào. Bấm nút để mở sẵn tab Muse.ai cho bạn.',
-  login: 'Hãy đăng nhập tài khoản Muse của bạn trong tab Muse.ai — đăng nhập diễn ra trên trang chính thức của Muse, web này không chạm vào mật khẩu của bạn.',
-  maybe: 'Extension và tab Muse.ai đều đã có, nhưng chưa xác định chắc chắn trạng thái đăng nhập — bấm nút để mở tab Muse.ai kiểm tra. Thấy ô chat trong tab đó là đã sẵn sàng chat.',
-  connected: 'Đã kết nối xong — sang tab 💬 Chat gõ prompt hoặc bấm nút xin từ khoá, Muse.ai sẽ trả lời qua extension.'
-};
-function renderClaudeConnect(st) {
-  var cs = claudeConnectState(st);
-  var btn = $('btnClaudeConnect');
-  if (!btn) return;
-  btn.textContent = CLAUDE_CONNECT_LABELS[cs];
-  btn.disabled = (cs === 'connected');
-  btn.className = 'btn-connect' + (cs === 'connected' ? ' st-connected' : cs === 'maybe' ? ' st-maybe' : (cs === 'notab' || cs === 'login') ? ' st-waiting' : '');
-  var hint = $('claudeConnectHint');
-  if (hint) hint.textContent = CLAUDE_CONNECT_HINTS[cs];
+function m2aStateInfo(st) {
+  return M2A_STATE_TEXT[(st && st.apiState) || 'unset'] || M2A_STATE_TEXT.unknown;
 }
 function renderChatFab(st) {
-  var cs = claudeConnectState(st);
+  var s = (st && st.apiState) || 'unset';
   var dot = $('chatFabDot');
-  if (dot) dot.className = 'fab-dot' + (cs === 'connected' ? ' on' : cs === 'noext' ? ' off' : '');
+  if (dot) dot.className = 'fab-dot' + (s === 'ok' ? ' on' : (s === 'unreachable' || s === 'badkey' || s === 'noaccount') ? ' off' : '');
   var n = (st.queueLength || 0) + (st.runningCount || 0);
   var badge = $('chatFabBadge');
   if (badge) { badge.textContent = n; badge.className = 'fab-badge' + (n > 0 ? ' show' : ''); }
 }
-$('btnClaudeConnect').onclick = function () {
-  var cs = claudeConnectState(lastBridgeStatus || {});
-  if (cs === 'connected') return;
-  if (cs === 'noext') {
-    var box = $('claudeSetup');
-    box.style.display = 'block';
-    if (box.scrollIntoView) box.scrollIntoView({ block: 'nearest' });
-    box.classList.remove('flash');
-    void box.offsetWidth; // ép reflow để viền nhấp nháy chạy lại từ đầu
-    box.classList.add('flash');
-    setTimeout(function () { box.classList.remove('flash'); }, 2800);
-    return;
+
+// ------------------ Cấu hình Muse2API: nạp / lưu / kiểm tra ------------------
+function renderMuse2apiCfg(cfg) {
+  if (!cfg) return;
+  var b = $('m2aBase');
+  if (b && document.activeElement !== b) b.value = cfg.muse2apiBase || 'http://localhost:18610';
+  var hint = $('m2aKeyHint');
+  if (hint) hint.textContent = cfg.hasMuse2apiKey
+    ? ('Đã lưu key: ' + (cfg.muse2apiKeyHint || '') + ' — để trống ô key là giữ nguyên key đã lưu.')
+    : 'Chưa lưu key Muse2API nào trên máy này.';
+  var k = $('m2aKey');
+  if (k && document.activeElement !== k && !k.value) {
+    k.placeholder = cfg.hasMuse2apiKey
+      ? 'Đã lưu (' + (cfg.muse2apiKeyHint || '') + ') — dán key mới để thay'
+      : 'Dán key m2a_... lấy trong trang quản trị Muse2API';
   }
-  window.open('https://muse.ai', '_blank');
-  if (cs === 'login') {
-    $('claudeConnectHint').textContent = 'Đã mở tab Muse.ai — hãy đăng nhập tài khoản Muse của bạn trong tab đó (trên trang chính thức của Muse). Trang này tự kiểm tra lại trạng thái sau vài giây, không cần F5.';
-  }
-  refreshBridge();
+}
+function reloadMuse2apiCfg() {
+  fetch('/api/config').then(function (r) { return r.json(); }).then(function (cfg) {
+    renderMuse2apiCfg(cfg);
+  }).catch(function () {});
+}
+$('btnM2aSave').onclick = function () {
+  var body = { base: $('m2aBase').value.trim(), key: $('m2aKey').value.trim() };
+  $('m2aMsg').innerHTML = '<span class="muted">Đang lưu…</span>';
+  post('/api/muse2api/config', body).then(function (r) {
+    if (r && !r.ok) { $('m2aMsg').innerHTML = '<span class="no">✘ ' + esc(r.error || 'Không lưu được cấu hình Muse2API') + '</span>'; return; }
+    $('m2aKey').value = '';
+    reloadMuse2apiCfg();
+    $('m2aMsg').innerHTML = '<span class="ok">✔ Đã lưu cấu hình Muse2API — đang kiểm tra lại trạng thái…</span>';
+    claudeSig = '';
+    refreshBridge();
+  }).catch(function (e) { $('m2aMsg').innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'; });
+};
+$('btnM2aCheck').onclick = function () {
+  var body = { base: $('m2aBase').value.trim(), key: $('m2aKey').value.trim() };
+  $('m2aMsg').innerHTML = '<span class="muted">Đang kiểm tra kết nối tới Muse2API…</span>';
+  post('/api/muse2api/check', body).then(function (r) {
+    if (!r) { $('m2aMsg').innerHTML = '<span class="no">✘ Không nhận được kết quả kiểm tra.</span>'; return; }
+    var info = M2A_STATE_TEXT[r.state] || M2A_STATE_TEXT.unknown;
+    $('m2aMsg').innerHTML = '<span class="' + info.cls + '">' + esc(r.message || info.txt) + '</span>';
+    claudeSig = '';
+    refreshBridge();
+  }).catch(function (e) { $('m2aMsg').innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'; });
 };
 
 function claudeEnqueue(prompt) {
   return post('/api/muse-bridge/enqueue', { prompt: prompt }).then(function (r) {
-    if (r && !r.ok) alert(r.error || 'Không xếp prompt vào hàng đợi được');
+    if (r && !r.ok) { alert(r.error || 'Không xếp prompt vào hàng đợi được'); return r; }
+    if (r && r.apiState && r.apiState !== 'ok') {
+      // Job VẪN được xếp hàng đợi (không nuốt lặng lẽ) nhưng phải cảnh báo
+      // rõ: chưa kết nối được Muse2API thì job sẽ CHỜ tới khi kết nối xong.
+      alert('Đã xếp prompt vào hàng đợi, NHƯNG chưa kết nối được Muse2API — job sẽ CHỜ ở đó cho tới khi Muse2API chạy và API key đúng.\n\nHãy mở app Muse2API trên máy bạn, rồi vào tab 🧰 Công cụ của popup này để kiểm tra kết nối.');
+    }
     claudeSig = '';
     refreshBridge();
     return r;
@@ -1508,18 +1509,28 @@ function claudeJobStatus(st, jobId) {
 
 function renderBridge(st) {
   lastBridgeStatus = st;
-  var parts = [];
-  parts.push('Extension: ' + (st.extensionConnected ? '<span class="ok">✔ Đã kết nối</span>' : '<span class="no">✘ Chưa kết nối</span>'));
-  parts.push('Tab Muse.ai: ' + (st.museTabOpen ? '<span class="ok">✔ Đã mở</span>' : '<span class="no">✘ Chưa mở</span>'));
-  if (st.loggedIn === true) parts.push('<span class="ok">Đã đăng nhập Muse.ai</span>');
-  else if (st.loggedIn === false) parts.push('<span class="no">CHƯA đăng nhập Muse.ai</span>');
-  else if (st.museTabOpen) parts.push('<span class="muted">Chưa xác định được trạng thái đăng nhập</span>');
-  $('claudeStatus').innerHTML = parts.join(' · ');
-  $('claudeSetup').style.display = st.extensionConnected ? 'none' : 'block';
+  var info = m2aStateInfo(st);
+  var stateHtml = '<span class="' + info.cls + '">' + esc(info.txt) + '</span>' +
+    (st.base ? '<div class="muted" style="margin-top:2px">Địa chỉ: ' + esc(st.base) + '</div>' : '');
+  if (st.apiMessage && st.apiState !== 'ok' && st.apiState !== 'unset') {
+    stateHtml += '<div class="muted" style="margin-top:2px">' + esc(st.apiMessage) + '</div>';
+  }
+  $('claudeStatus').innerHTML = stateHtml;
+  // Dòng trạng thái ở tab 💬 Chat: chỉ hiện khi CHƯA kết nối được — nhắc rõ
+  // job gửi lúc này vẫn xếp hàng đợi và sẽ chạy khi kết nối xong.
+  var apiLine = $('claudeApiLine');
+  if (apiLine) {
+    if (st.apiState === 'ok') {
+      apiLine.style.display = 'none';
+      apiLine.innerHTML = '';
+    } else {
+      apiLine.style.display = '';
+      apiLine.innerHTML = '<span class="no">⚠ Chưa kết nối được Muse2API — prompt gửi lúc này vẫn được xếp hàng đợi và sẽ chạy khi kết nối xong. Cấu hình ở tab 🧰 Công cụ.</span>';
+    }
+  }
   var qWait = st.queueLength || 0, qRun = st.runningCount || 0;
   $('claudeQueue').textContent = 'Hàng đợi: ' + qWait + ' đang chờ · ' + qRun + ' đang chạy';
   $('claudeQueue').style.display = (qWait + qRun > 0) ? '' : 'none';
-  renderClaudeConnect(st);
   renderChatFab(st);
   renderTemplates(st.templates || []);
   renderReplyForm(st.replyForm || { enabled: false, text: '' });
@@ -1547,13 +1558,14 @@ function renderClaudeChat(st, hist) {
     if (h.role === 'user') {
       var job = claudeJobStatus(st, h.jobId);
       var stTxt = '';
-      if (job && job.status === 'queued') stTxt = ' <span class="muted">(đang chờ extension xử lý…)</span>';
-      else if (job && job.status === 'running') stTxt = ' <span class="muted">(Muse.ai đang trả lời…)</span>';
+      if (job && job.status === 'queued') stTxt = ' <span class="muted">(đang chờ Muse2API xử lý…)</span>';
+      else if (job && job.status === 'running') stTxt = ' <span class="muted">(Muse đang trả lời…)</span>';
+      else if (job && job.status === 'error') stTxt = ' <span class="no">(lỗi — xem câu trả lời lỗi ngay dưới)</span>';
       return '<div class="msg me"><span class="who">Bạn · ' + esc(t) + '</span>' + esc(h.text) + stTxt + '</div>';
     }
     var kws = h.keywords || [];
     if (h.type === 'deepdive' && h.ok !== false && h.groups && h.groups.length) {
-      return '<div class="msg ai"><span class="who">Muse.ai · ' + esc(t) + '</span>' +
+      return '<div class="msg ai"><span class="who">Muse · ' + esc(t) + '</span>' +
         '🔍 Đào sâu "' + esc(h.seed || '') + '" xong: <b>' + kws.length + ' từ khóa</b> trong ' + h.groups.length +
         ' nhóm — mở tab <b>🔑 Từ khóa</b> để chọn và đẩy sang luồng.' +
         '<details class="det"><summary>Xem trả lời gốc</summary><div class="det-body">' + esc(h.text) + '</div></details></div>';
@@ -1563,7 +1575,7 @@ function renderClaudeChat(st, hist) {
       kwNote = '<div class="muted" style="margin-top:6px">🔑 Đã trích được <b>' + kws.length +
         ' từ khóa</b> từ câu trả lời này — xem ở tab <b>🔑 Từ khóa</b> để đẩy sang luồng.</div>';
     }
-    return '<div class="msg ai' + (h.ok === false ? ' err' : '') + '"><span class="who">Muse.ai · ' + esc(t) + '</span>' +
+    return '<div class="msg ai' + (h.ok === false ? ' err' : '') + '"><span class="who">Muse · ' + esc(t) + '</span>' +
       esc(h.text) + kwNote + '</div>';
   }).join('');
   var sc = $('claudeScroll');
@@ -1660,7 +1672,13 @@ $('btnDeepdive').onclick = function () {
   $('ddMsg').innerHTML = '<span class="muted">Đang xếp job đào sâu "' + esc(seed) + '" vào hàng đợi…</span>';
   post('/api/muse-bridge/enqueue', { type: 'deepdive', seed: seed, count: n }).then(function (r) {
     if (r && !r.ok) { $('ddMsg').innerHTML = '<span class="no">✘ ' + esc(r.error || 'Không xếp job đào sâu được') + '</span>'; return; }
-    $('ddMsg').innerHTML = '<span class="ok">✔ Đã xếp job đào sâu "' + esc(seed) + '" — kết quả sẽ hiện ngay tại tab này (khối bên dưới) khi Muse.ai trả lời xong.</span>';
+    if (r && r.apiState && r.apiState !== 'ok') {
+      $('ddMsg').innerHTML = '<span class="no">⚠ Đã xếp job đào sâu "' + esc(seed) + '" vào hàng đợi, NHƯNG chưa kết nối được Muse2API — job sẽ CHỜ tới khi Muse2API chạy và key đúng (kiểm tra ở tab 🧰 Công cụ).</span>';
+      claudeSig = '';
+      refreshBridge();
+      return;
+    }
+    $('ddMsg').innerHTML = '<span class="ok">✔ Đã xếp job đào sâu "' + esc(seed) + '" — kết quả sẽ hiện ngay tại tab này (khối bên dưới) khi Muse trả lời xong.</span>';
     claudeSig = '';
     refreshBridge();
   }).catch(function (e) { $('ddMsg').innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'; });
@@ -1859,6 +1877,7 @@ function refreshBridge() {
 fetch('/api/config').then(function (r) { return r.json(); }).then(function (cfg) {
   renderKeyStatus(cfg);
   renderUpdateCfg(cfg);
+  renderMuse2apiCfg(cfg);
   maybeAutoCheckUpdate(cfg);
   var metas = (cfg.threads && cfg.threads.length) ? cfg.threads : [null];
   metas.forEach(function (meta) {

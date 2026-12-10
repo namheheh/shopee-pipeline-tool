@@ -6,12 +6,13 @@ Chạy hoàn toàn bằng Node.js thuần, **không cần cài thêm thư viện
 
 ## Bố cục giao diện — mỗi luồng 1 trang (tab) riêng
 
-Đầu trang là **thanh tab**: `[🔑 Kết nối API] [Luồng 1] [Luồng 2] … [＋ Thêm luồng]`. Chat Bot Muse **không còn là tab** — từ bản 2026.12.10-3 nó là **popup mini chat nổi ở góc dưới-phải** (nút `🤖 Chat Muse`), mở được từ mọi trang — xem mục riêng "Chat Bot Muse AI (lái phiên muse.ai)" bên dưới.
+Đầu trang là **thanh tab**: `[🔑 Kết nối API] [Luồng 1] [Luồng 2] … [＋ Thêm luồng]`. Chat Bot Muse **không còn là tab** — từ bản 2026.12.10-3 nó là **popup mini chat nổi ở góc dưới-phải** (nút `🤖 Chat Muse`), mở được từ mọi trang — xem mục riêng "Chat Bot Muse AI (qua Muse2API)" bên dưới.
 
 - Tab **Kết nối API**: phần **dùng chung** — API key (nhập **1 lần**, dùng chung cho mọi luồng),
   nút Kiểm tra key, nút Lưu cấu hình và nút Xóa phiên tất cả luồng.
-- **Popup 🤖 Chat Muse** (nút nổi cố định góc dưới-phải, có mặt ở mọi trang): mini chat lái phiên
-  Muse.ai đã đăng nhập của bạn (qua extension cầu nối đi kèm) để xin từ khoá theo ngành / đào sâu
+- **Popup 🤖 Chat Muse** (nút nổi cố định góc dưới-phải, có mặt ở mọi trang): mini chat gọi
+  **Muse2API** (API cục bộ trên máy bạn — từ bản 2026.12.10-5, không còn extension lái phiên
+  muse.ai) để xin từ khoá theo ngành / đào sâu
   từ khóa rồi đẩy sang ô từ khóa của luồng — chi tiết ở mục "Chat Bot Muse AI" bên dưới.
 - Mỗi tab **Luồng N** mở ra **trang riêng của luồng đó**, chứa **toàn bộ thông số riêng**:
   cookie Shopee (+ proxy), maxProducts, từ khóa, ngưỡng lọc (đã bán tối thiểu, hoa hồng tối thiểu,
@@ -95,75 +96,83 @@ Muốn tắt: quay lại cửa sổ đang chạy server và bấm `Ctrl + C`.
 > giao diện từ bản 2026.12.10-3** — phần từ khóa nay do Chat Bot Muse lo. Endpoint phía server
 > (`/api/hot-keywords`) vẫn được giữ nguyên phòng khi cần dùng lại, nhưng giao diện không còn nút nào gọi tới.
 
-## Chat Bot Muse AI (lái phiên muse.ai) — popup mini chat góc dưới-phải
+## Chat Bot Muse AI (qua Muse2API) — popup mini chat góc dưới-phải
 
-Popup **🤖 Chat Muse** cho bạn "xin từ khoá" theo ngành từ Muse.ai rồi
-**đẩy thẳng list từ khóa sang ô từ khóa của một luồng** để cào — giống màn hình
-chat bot Muse trong các tool mẫu.
+Popup **🤖 Chat Muse** cho bạn "xin từ khoá" theo ngành từ Muse rồi
+**đẩy thẳng list từ khóa sang ô từ khóa của một luồng** để cào.
 
-### Mở popup + nút 🔗 Kết nối Muse (một chạm)
+> **Thay đổi lớn từ bản 2026.12.10-5:** Chat Bot **KHÔNG còn dùng extension
+> lái phiên muse.ai nữa** (đã gỡ hẳn extension `muse-bridge-extension`).
+> Demo nay gọi thẳng **Muse2API** — một server API chạy trên chính máy của
+> bạn — nên **KHÔNG cần cài extension, KHÔNG cần mở tab muse.ai**. Muse2API
+> tự lo phiên trình duyệt/tài khoản Muse của nó; demo chỉ cần **Muse2API
+> đang chạy** là chat được.
+
+### Thiết lập Muse2API (làm 1 lần)
+
+1. **Chạy Muse2API** trên máy của bạn (mở app/bản portable của Muse2API).
+   Mặc định nó nghe ở địa chỉ `http://localhost:18610`.
+2. Mở **trang quản trị của Muse2API** và **import cookie tài khoản Muse**
+   của bạn vào đó (làm 1 lần — Muse2API dùng cookie này để chạy phiên Muse
+   của nó; demo không hề chạm vào cookie này).
+3. Trong trang quản trị Muse2API, lấy **API key** của nó (dạng `m2a_...`).
+4. Mở demo → popup **🤖 Chat Muse** → tab **🧰 Công cụ** → khối
+   **🔌 Kết nối Muse2API**: ô **Địa chỉ** để sẵn `http://localhost:18610`
+   (đổi nếu bạn chạy Muse2API ở cổng/địa chỉ khác), dán **API key m2a_...**
+   vào ô key → bấm **💾 Lưu cấu hình**.
+5. Bấm **🔍 Kiểm tra kết nối**: demo lần lượt gọi `GET /healthz` (không cần
+   key) và `GET /v1/models` (có key) của Muse2API và báo rõ 1 trong các
+   trạng thái: **đã kết nối** / **không gọi được** (Muse2API chưa chạy hoặc
+   sai địa chỉ) / **key bị từ chối** (HTTP 401 — key sai/đã đổi) / **chưa rõ**
+   (địa chỉ có phản hồi nhưng không giống Muse2API).
+
+Địa chỉ + key Muse2API được lưu trong `config.local.json` trên máy của bạn
+(giống API key đối tác): giao diện **không bao giờ hiện lại nguyên văn key**
+(chỉ hiện trạng thái đã lưu + vài ký tự che). Ô key để trống khi lưu = giữ
+nguyên key đã lưu.
+
+### Mở popup + trạng thái kết nối
 
 - **Nút nổi `🤖 Chat Muse`** nằm cố định ở **góc dưới-phải** mọi trang của demo. Trên nút có
-  **chấm trạng thái kết nối** (xanh lá = đã kết nối Muse, đỏ = chưa thấy extension, xám = đang
-  chưa chắc chắn) và **huy hiệu số job** đang chờ/đang chạy (chỉ hiện khi > 0). Bấm nút để mở
+  **chấm trạng thái kết nối Muse2API** (xanh lá = đã kết nối, đỏ = lỗi kết nối
+  rõ ràng — chưa chạy / sai key / chưa có tài khoản, xám = chưa cấu hình hoặc
+  chưa rõ) và **huy hiệu số job** đang chờ/đang chạy (chỉ hiện khi > 0). Bấm nút để mở
   popup, bấm lại (hoặc nút **×**) để đóng; trạng thái mở/đóng + cỡ panel được **nhớ qua F5**.
 - Panel popup rộng ~400px × cao ~600px; nút **⛶** phóng to panel (~720px × 88vh) để thao tác với
   list từ khóa / đào sâu cho thoải mái, bấm lại để thu về. Trên màn hình nhỏ (≤640px) panel chiếm
   gần toàn màn hình.
 - Bên trong panel có **3 tab con** (chuyển qua lại không tải lại trang, tab đang chọn được nhớ qua F5):
   - **💬 Chat**: lịch sử chat + hàng chip câu hỏi mẫu (cuộn ngang) ngay trên ô nhập + nút Gửi.
+    Khi chưa kết nối được Muse2API, đầu tab hiện **dòng cảnh báo đỏ** — prompt
+    gửi lúc này **vẫn được xếp hàng đợi** (không bị nuốt mất) và sẽ tự chạy
+    khi kết nối xong; lúc bấm Gửi cũng có hộp cảnh báo rõ điều này.
   - **🔑 Từ khóa**: form **Đào sâu từ khóa** ở trên; bên dưới là **tất cả khối từ khóa trích được**
     (từ câu trả lời chat dạng phẳng + kết quả đào sâu theo nhóm) kèm chọn Luồng đích + nút Đẩy.
     Khi có khối từ khóa mới về mà bạn đang ở tab khác, tab này hiện **huy hiệu đỏ ghi số khối mới**.
-  - **🧰 Công cụ**: nút/trạng thái **Kết nối Muse**, hộp hướng dẫn cài extension, **Form trả lời
-    mặc định**, quản lý **Câu hỏi mẫu của bạn** (thêm/sửa/xóa) và nút **Xóa lịch sử chat**.
-- **Nút `🔗 Kết nối Muse`** (trong tab 🧰 Công cụ) gom mọi bước kết nối về 1 nút bấm và **tự nhận
-  diện trạng thái** (trang tự kiểm tra lại mỗi ~1,5 giây, không cần F5):
-  - *Chưa thấy extension*: bấm nút → hộp hướng dẫn cài extension được làm nổi bật ngay trong tab
-    Công cụ. Chrome **bắt buộc cài thủ công đúng 1 lần duy nhất** — không nút nào cài thay được.
-  - *Có extension nhưng chưa mở tab muse.ai*: bấm nút → demo **mở sẵn tab https://muse.ai** cho bạn,
-    nút chuyển sang trạng thái chờ.
-  - *Tab muse.ai đã mở nhưng chưa đăng nhập*: giữ trạng thái chờ + dòng nhắc đăng nhập. **Việc đăng
-    nhập luôn do chính bạn thực hiện trên trang muse.ai chính thức** — không tồn tại API đăng nhập
-    Muse cho web bên ngoài, và web demo này **không bao giờ chạm vào mật khẩu Muse của bạn**.
-  - *Đã kết nối*: nút đổi thành **`✅ Đã kết nối Muse`** (xanh lá, khóa bấm) — chat sẵn sàng dùng.
-  - Nếu trạng thái đăng nhập **chưa xác định chắc chắn** được, nút hiện `🟡 Có vẻ đã sẵn sàng` —
-    demo **không khẳng định bừa** đã kết nối; mở tab muse.ai thấy ô chat là dùng được.
+  - **🧰 Công cụ**: khối **🔌 Kết nối Muse2API** (địa chỉ + API key + Lưu +
+    Kiểm tra kết nối + dòng trạng thái), **Form trả lời mặc định**, quản lý
+    **Câu hỏi mẫu của bạn** (thêm/sửa/xóa) và nút **Xóa lịch sử chat**.
 
 ### Cơ chế — đọc kỹ để hiểu đúng
 
-- Demo chạy ở `localhost:4893` **không tự đọc/gõ được trang muse.ai** (khác
-  nguồn gốc — trình duyệt chặn). Vì vậy gói demo có kèm **1 extension Chrome
-  nhỏ** trong thư mục **`muse-bridge-extension/`** làm cầu nối — đúng họ kỹ
-  thuật với extension Viet69 lái tab Shopee:
-  extension chạy trên **tab muse.ai đã đăng nhập của chính bạn**, nhận prompt
-  từ hàng đợi của server demo, **gõ prompt vào khung chat Muse.ai, chờ trả
-  lời xong, trích text câu trả lời và gửi về demo**. Demo tự trích sẵn danh
-  sách từ khóa từ câu trả lời (các dòng dạng danh sách đánh số `1. xxx` hoặc
+- Demo gửi prompt tới Muse2API bằng API kiểu OpenAI:
+  `POST {địa chỉ}/v1/chat/completions` với header
+  `Authorization: Bearer <key m2a_...>` và lấy nội dung ở
+  `choices[0].message.content` làm câu trả lời. Demo tự trích sẵn danh sách
+  từ khóa từ câu trả lời (các dòng dạng danh sách đánh số `1. xxx` hoặc
   gạch đầu dòng `- xxx`).
-- Prompt bạn gửi được xếp vào **hàng đợi** trên server demo — extension xử lý
-  **lần lượt từng prompt một**. Job nào extension chết giữa chừng (tắt tab,
-  sập trình duyệt) quá 180 giây chưa có kết quả sẽ **tự quay lại hàng đợi**,
-  không kẹt.
+- Prompt bạn gửi được xếp vào **hàng đợi** trên server demo — server xử lý
+  **lần lượt từng prompt một** (gọi Muse2API tuần tự). Job đang chạy mà
+  server demo bị tắt/khởi động lại sẽ **tự quay lại hàng đợi** và được xử lý
+  tiếp khi server lên — không kẹt, không mất.
+- **Chat có thể chậm**: Muse2API trả lời qua phiên Muse thật của nó nên
+  mỗi prompt có thể mất từ vài giây tới vài phút. Demo chờ tối đa **300 giây**
+  cho mỗi prompt (đổi bằng biến môi trường `MUSE2API_TIMEOUT_MS`); quá hạn
+  thì job chốt lỗi `timeout`.
 - **Lịch sử chat lưu bền** trong `state/muse-bridge.json` (ghi nguyên tử như
   mọi state khác): tắt máy, mất điện, mở lại vẫn còn. Chỉ mất khi bạn bấm
-  **Xóa chat** (xóa lịch sử + các job đã xong; job đang chờ/đang chạy được giữ
+  **Xóa lịch sử chat** (xóa lịch sử + các job đã xong; job đang chờ/đang chạy được giữ
   nguyên).
-
-### Cài extension (làm 1 lần)
-
-1. Mở Chrome vào `chrome://extensions`.
-2. Bật **Chế độ nhà phát triển (Developer mode)** ở góc phải trên.
-3. Bấm **Load unpacked** → chọn thư mục **`muse-bridge-extension`** nằm trong
-   thư mục demo này.
-4. Mở sẵn **1 tab https://muse.ai** và **đăng nhập** tài khoản Muse của bạn
-   trong tab đó. **Giữ tab này mở** trong lúc dùng chat bot.
-5. Quay lại demo, mở popup **🤖 Chat Muse** → tab **🧰 Công cụ**: nút Kết nối phải hiện
-   **✅ Đã kết nối Muse** và dòng trạng thái hiện
-   **Extension: ✔ Đã kết nối · Tab Muse.ai: ✔ Đã mở**. Icon extension trên
-   thanh công cụ Chrome cũng hiện huy hiệu **ON** (xanh) khi nối được server
-   demo, **OFF** (đỏ) khi server demo chưa chạy, **RUN** (xanh dương) khi đang
-   xử lý 1 prompt. Bấm vào icon để xem popup trạng thái.
 
 ### Cách dùng
 
@@ -193,7 +202,7 @@ chat bot Muse trong các tool mẫu.
 - Mỗi mẫu tự thêm có nút **✎** (sửa — popup tự nhảy sang tab 🧰 Công cụ và nạp
   nội dung vào form, sửa xong bấm **💾 Lưu sửa câu hỏi mẫu**) và nút **×** (xóa,
   có hỏi xác nhận).
-- Mẫu tự thêm **lưu bền trong state bridge** trên máy này: F5, tắt máy mở lại
+- Mẫu tự thêm **lưu bền trong state chat** trên máy này: F5, tắt máy mở lại
   vẫn còn; chỉ mất khi bạn tự bấm × xóa.
 
 ### Form trả lời mặc định
@@ -202,7 +211,7 @@ chat bot Muse trong các tool mẫu.
   **bật**, đoạn form bạn viết (vd: *"Trả lời dạng danh sách đánh số, tiếng
   Anh, không giải thích thêm."*) được **tự động nối vào cuối MỌI prompt gửi
   đi** — cả prompt gõ tay lẫn prompt từ nút mẫu (có sẵn và tự thêm).
-- **Lịch sử chat chỉ hiển thị prompt gốc** của bạn cho gọn; Muse.ai vẫn nhận
+- **Lịch sử chat chỉ hiển thị prompt gốc** của bạn cho gọn; Muse vẫn nhận
   đầy đủ cả phần form nối thêm. Tắt công tắc là prompt gửi đi nguyên gốc trở
   lại. Form + trạng thái bật/tắt cũng **lưu bền** như câu hỏi mẫu.
 
@@ -212,7 +221,7 @@ Form **🔍 Đào sâu từ khóa** nằm ở đầu tab **🔑 Từ khóa** tro
 **1 từ khóa gốc** (vd `steam mop`) + **số lượng mong muốn** (mặc định 30) →
 bấm **🔍 Đào sâu**.
 
-- Demo gửi cho Muse.ai một prompt cố định yêu cầu mở rộng từ khóa gốc thành
+- Demo gửi cho Muse một prompt cố định yêu cầu mở rộng từ khóa gốc thành
   các từ khóa **liên quan / long-tail** mà người mua thật hay tìm, **xếp theo
   nhóm chủ đề / ý định tìm kiếm** (mỗi nhóm có tiêu đề riêng và danh sách đánh
   số bên dưới). Job đào sâu đi **chung hàng đợi** với chat thường; nếu Form
@@ -227,44 +236,27 @@ bấm **🔍 Đào sâu**.
   khối từ khóa phẳng (báo rõ đã thêm N / bỏ qua M từ đã có).
 - Kết quả đào sâu được **lưu bền** cùng lịch sử chat — tắt máy mở lại vẫn
   xem và đẩy tiếp được.
-- ⚠ **Lưu ý quan trọng**: list đào sâu là do **Muse.ai nghĩ ra theo hiểu
+- ⚠ **Lưu ý quan trọng**: list đào sâu là do **Muse nghĩ ra theo hiểu
   biết của nó**, **KHÔNG phải dữ liệu lượt tìm kiếm thật của Shopee** — không
   có con số nào đảm bảo các từ đó đang được tìm nhiều, và từ nào cào ra sản
   phẩm / có hoa hồng hay không thì **phải cào thử mới biết**. Hãy coi đây là
   nguồn gợi ý từ khóa để thử nghiệm, giống như brainstorm cùng trợ lý.
 
-### Lỗi từ extension — ý nghĩa các MÃ CHẨN ĐOÁN
+### Lỗi Muse2API — đọc sao cho đúng
 
-Khi extension không thao tác được trên muse.ai, câu trả lời trong khung chat
-sẽ là 1 dòng lỗi kèm **mã chẩn đoán**. Hãy **gửi nguyên mã + dòng lỗi đó** lại
-để hiệu chỉnh selector cho khớp giao diện muse.ai hiện tại:
+Khi Muse2API có vấn đề, job chat chốt **lỗi có phân loại** và bong bóng lỗi
+trong khung chat ghi rõ **lỗi gì + nên làm gì**:
 
-| Mã | Nghĩa | Bạn nên làm |
+| Loại lỗi | Nghĩa | Bạn nên làm |
 |---|---|---|
-| `NOT_LOGGED_IN` | Tab muse.ai chưa đăng nhập | Đăng nhập muse.ai trong tab đó rồi gửi lại prompt |
-| `NO_COMPOSER` | Không tìm thấy ô nhập chat trên muse.ai | Gửi lại mã này để cập nhật selector ô nhập |
-| `NO_SEND_BUTTON` | Không bấm được nút Gửi, phím Enter cũng không gửi được | Gửi lại mã này để cập nhật selector nút Gửi |
-| `NO_RESPONSE` | Đã gửi nhưng 30 giây không thấy câu trả lời mới | Kiểm tra tab muse.ai có đang lỗi mạng/không, rồi gửi lại prompt |
-| `TIMEOUT_RESPONSE` | Chờ 150 giây mà câu trả lời chưa ổn định xong | Câu hỏi có thể quá dài — thử chia nhỏ rồi gửi lại |
-| `EMPTY_RESPONSE` | Trích được câu trả lời rỗng | Gửi lại mã này để kiểm tra cách trích text |
-| (không có mã, khung chat đứng yên) | Extension chưa kết nối / tab muse.ai đã đóng / server demo chưa chạy | Xem dòng trạng thái trong tab 🧰 Công cụ của popup + huy hiệu trên icon extension |
+| `unreachable` | Không gọi được Muse2API (chưa chạy / sai địa chỉ / sai cổng) | Mở app Muse2API trên máy bạn; kiểm tra ô Địa chỉ ở tab 🧰 Công cụ (mặc định `http://localhost:18610`) |
+| `badkey` | Muse2API từ chối API key (HTTP 401) hoặc chưa cấu hình key | Lấy lại key dạng `m2a_...` trong trang quản trị Muse2API, dán vào tab 🧰 Công cụ, bấm Lưu |
+| `noaccount` | Muse2API chưa có tài khoản Muse khả dụng (nó báo "没有可用账号") | Mở trang quản trị Muse2API và **import cookie tài khoản Muse** trước |
+| `timeout` | Quá 300 giây Muse2API chưa trả lời xong | Muse2API có thể đang bận — thử gửi lại sau; cần thì tăng `MUSE2API_TIMEOUT_MS` |
+| `unknown` | Lỗi khác — bong bóng lỗi hiện **nguyên thông điệp + mã HTTP** của Muse2API | Đọc nguyên thông điệp đó; kiểm tra Muse2API còn chạy khỏe không rồi gửi lại |
 
-### ⚠ CẢNH BÁO THẲNG — đọc trước khi dùng tính năng này
-
-- Đây là cơ chế **KHÔNG CHÍNH THỐNG**: tự động hoá giao diện web muse.ai bằng
-  phiên đăng nhập cá nhân của bạn. Nó **không phải** API hay tính năng được
-  Meta cung cấp cho việc này.
-- Giao diện muse.ai **thay đổi là có thể làm gãy** extension (không gõ được,
-  không trích được trả lời) — khi đó cần **hiệu chỉnh lại selector** trong
-  `muse-bridge-extension/content.js` theo mã chẩn đoán ở trên. Selector hiện
-  tại là **bản đầu theo phỏng đoán tốt nhất** (nhiều lớp ứng viên phòng thủ),
-  chưa kiểm chứng được trên muse.ai thật trong môi trường làm demo.
-- **Chạy chậm** vì mọi thứ đi qua giao diện chat thật: mỗi prompt phải chờ
-  Muse.ai gõ xong câu trả lời như người dùng bình thường.
-- Dùng **tài khoản cá nhân để chạy tự động** luôn có **rủi ro bị giới hạn tài
-  khoản** từ phía nhà cung cấp. Bạn tự cân nhắc và **tự chịu trách nhiệm với
-  tài khoản Muse của mình** — demo chỉ là công cụ chạy trên máy của bạn, bằng
-  phiên đăng nhập của bạn.
+Sau khi xử lý xong nguyên nhân, chỉ cần **gửi lại prompt** — các job lỗi
+không tự chạy lại, và các job đang chờ khác trong hàng đợi vẫn được xử lý tiếp.
 
 ## Cách đọc thẻ công đoạn (Cào / Lọc / Check ảnh / Hoàn tất)
 
@@ -447,6 +439,9 @@ Format response thật của API **đã được kiểm chứng** bằng file re
   khác/máy chủ test; không đặt thì dùng mặc định `https://viet69.phmax.vn`.
 - **Đổi địa chỉ GitHub API (cho tự cập nhật):** biến môi trường `GITHUB_API_BASE`
   (mặc định `https://api.github.com`); timeout gọi GitHub: `GITHUB_TIMEOUT_MS` (mặc định 60000 ms).
+- **Timeout chat Muse2API:** biến môi trường `MUSE2API_TIMEOUT_MS` (mặc định 300000 ms = 300 giây)
+  — thời gian demo chờ tối đa cho mỗi prompt chat qua Muse2API. Địa chỉ + API key của Muse2API
+  thì nhập ngay trong popup Chat Muse (tab 🧰 Công cụ), không qua biến môi trường.
 
 ## Cập nhật tự động qua GitHub
 
@@ -479,7 +474,7 @@ Phiên bản hiện tại của bản demo đang chạy được ghi trong file 
 - **Cập nhật ngay:** chỉ chạy khi **không có luồng nào đang chạy** (đang chạy thì bị từ chối — hãy Dừng/đợi xong trước).
   Trình tự: tải gói zip của release → giải nén bằng bộ giải nén tích sẵn trong demo (không cần máy có unzip) →
   **sao lưu toàn bộ code hiện tại** vào `backup/<phiên bản cũ>-<thời gian>` → thay **chỉ các file code**
-  (`server.js`, `public/`, `xlsx-mini.js`, `HUONG-DAN.md`, `start.bat`, `VERSION`, `muse-bridge-extension/`) →
+  (`server.js`, `public/`, `xlsx-mini.js`, `HUONG-DAN.md`, `start.bat`, `VERSION`) →
   tự kiểm tra cú pháp `server.js` mới.
 - **Những thứ KHÔNG BAO GIỜ bị đụng vào khi cập nhật:** `config.local.json` (key, cookie, token, cài đặt)
   và toàn bộ thư mục `state/` (phiên chạy, dữ liệu đã cào/check của mọi luồng) — kể cả khi gói mới có chứa
@@ -513,19 +508,14 @@ Phiên bản hiện tại của bản demo đang chạy được ghi trong file 
 
 ```
 shopee-pipeline-demo/
-  server.js                          <- server + toàn bộ logic dây chuyền đa luồng + cầu nối Muse.ai
+  server.js                          <- server + toàn bộ logic dây chuyền đa luồng + chat Muse qua Muse2API
   VERSION                            <- số phiên bản của bản demo này (dùng cho tự cập nhật qua GitHub)
   public/index.html                  <- giao diện dạng tab (mỗi luồng 1 trang riêng + tab Kết nối API) + popup mini chat Muse nổi góc dưới-phải
   xlsx-mini.js                       <- bộ xuất file .xlsx (mượn từ tool Check Ảnh)
-  muse-bridge-extension/             <- extension Chrome cầu nối sang tab muse.ai (cho popup Chat Muse)
-    manifest.json                    <- khai báo extension MV3 (quyền tối thiểu: tabs, storage)
-    background.js                    <- cầu nối mạng tới server demo + huy hiệu trạng thái
-    content.js                       <- chạy trên tab muse.ai: gõ prompt, chờ + trích câu trả lời
-    popup.html / popup.js            <- popup xem trạng thái kết nối
   state/thread-<id luồng>.json       <- tiến độ của TỪNG luồng (tự sinh khi chạy, 1 file/luồng)
   state/last-api-raw-<id luồng>.json <- response gốc các lượt cào của từng luồng, mỗi từ khóa 1 mục (tự sinh, không chứa key/cookie)
-  state/muse-bridge.json            <- hàng đợi job + lịch sử chat Muse + câu hỏi mẫu tự thêm + form trả lời mặc định (tự sinh khi dùng popup Chat Muse)
-  config.local.json                  <- apiKey + mảng threads (cookie/maxProducts từng luồng) + cài đặt cập nhật GitHub (repo/token) của BẠN (tự sinh khi bấm Lưu — KHÔNG có trong file zip, đừng chia sẻ)
+  state/muse-bridge.json            <- hàng đợi job + lịch sử chat Muse + câu hỏi mẫu tự thêm + form trả lời mặc định (tự sinh khi dùng popup Chat Muse; giữ tên file cũ để không mất lịch sử)
+  config.local.json                  <- apiKey + mảng threads (cookie/maxProducts từng luồng) + cài đặt cập nhật GitHub (repo/token) + cấu hình Muse2API (địa chỉ + key m2a_) của BẠN (tự sinh khi bấm Lưu — KHÔNG có trong file zip, đừng chia sẻ)
   backup/                            <- bản sao lưu code cũ sau mỗi lần tự cập nhật (tự sinh, giữ tối đa 3 bản)
   HUONG-DAN.md                       <- file này
   start.bat                          <- nhấp đúp để chạy trên Windows

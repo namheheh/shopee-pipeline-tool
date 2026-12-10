@@ -86,6 +86,24 @@ var SHOPEE_API = (process.env.SHOPEE_API_BASE || 'https://shopee.sg').replace(/\
 var SHOPEE_TIMEOUT_MS = Number(process.env.SHOPEE_TIMEOUT_MS) || 20000; // timeout lấy từ khóa hot từ Shopee
 var PARTNER_PROBE_TIMEOUT_MS = Number(process.env.PARTNER_PROBE_TIMEOUT_MS) || 120000; // timeout cho nút Kiểm tra cookie
 
+// ------------------------- MUSE2API (Chat Bot Muse qua API cục bộ) -------------------------
+// Từ bản 2026.12.10-5, Chat Bot Muse KHÔNG còn lái phiên muse.ai qua
+// extension nữa: server demo gọi thẳng Muse2API — server FastAPI chạy trên
+// chính máy người dùng (mặc định http://localhost:18610), xác thực bằng API
+// key dạng m2a_... (header Authorization: Bearer). Địa chỉ + key lưu trong
+// config.local.json (key là bí mật như API key đối tác — chỉ trả masked).
+var MUSE2API_DEFAULT_BASE = 'http://localhost:18610';
+var MUSE2API_TIMEOUT_MS = Number(process.env.MUSE2API_TIMEOUT_MS) || 300000; // chat qua Muse2API có thể chậm (timeout phía nó mặc định 600s)
+var MUSE2API_PROBE_TIMEOUT_MS = 8000; // timeout cho nút Kiểm tra kết nối Muse2API
+
+// Chuẩn hoá địa chỉ Muse2API người dùng nhập: bỏ "/" cuối, bắt buộc có
+// http:// hoặc https:// — sai dạng thì quay về mặc định.
+function normalizeMuse2apiBase(v) {
+  var s = String(v || '').trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(s)) return MUSE2API_DEFAULT_BASE;
+  return s;
+}
+
 // ------------------------- TỰ CẬP NHẬT QUA GITHUB -------------------------
 // Địa chỉ GitHub API — ghi đè bằng biến môi trường GITHUB_API_BASE khi cần
 // test với mock cục bộ. Mặc định là địa chỉ thật của GitHub.
@@ -101,7 +119,7 @@ var UPDATE_WORK_DIR = path.join(ROOT, '.update-work');
 // Chỉ các file/thư mục CODE này được thay khi cập nhật — config.local.json
 // và state/ TUYỆT ĐỐI không nằm trong danh sách này.
 var UPDATE_CODE_FILES = ['server.js', 'xlsx-mini.js', 'HUONG-DAN.md', 'start.bat', 'VERSION'];
-var UPDATE_CODE_DIRS = ['public', 'muse-bridge-extension'];
+var UPDATE_CODE_DIRS = ['public'];
 var MAX_BACKUPS = 3;
 
 function readAppVersion() {
@@ -130,13 +148,15 @@ function validMaxProducts(v, fallback) {
 //  - trước: { apiKey, cookies: [...], maxProducts } -> mỗi cookie = 1 luồng
 //  - cũ:    { apiKey, cookie: "...", maxProducts }  -> 1 luồng duy nhất
 function loadConfig() {
-  var cfg = { apiKey: '', threads: [], githubRepo: '', githubToken: '', autoCheckUpdate: true };
+  var cfg = { apiKey: '', threads: [], githubRepo: '', githubToken: '', autoCheckUpdate: true, muse2apiBase: MUSE2API_DEFAULT_BASE, muse2apiKey: '' };
   try {
     if (fs.existsSync(CONFIG_FILE)) {
       var c = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
       cfg.apiKey = String(c.apiKey || '');
       cfg.githubRepo = String(c.githubRepo || '');
       cfg.githubToken = String(c.githubToken || '');
+      cfg.muse2apiBase = normalizeMuse2apiBase(c.muse2apiBase);
+      cfg.muse2apiKey = String(c.muse2apiKey || '');
       cfg.autoCheckUpdate = c.autoCheckUpdate !== false; // mặc định BẬT tự kiểm tra cập nhật khi mở web
       var defMp = validMaxProducts(c.maxProducts, '150');
       if (Array.isArray(c.threads) && c.threads.length) {
@@ -172,6 +192,8 @@ function saveConfig() {
       apiKey: localConfig.apiKey,
       githubRepo: localConfig.githubRepo || '',
       githubToken: localConfig.githubToken || '',
+      muse2apiBase: normalizeMuse2apiBase(localConfig.muse2apiBase),
+      muse2apiKey: localConfig.muse2apiKey || '',
       autoCheckUpdate: localConfig.autoCheckUpdate !== false,
       threads: localConfig.threads.map(function (th) {
         return { id: th.id, cookie: th.cookie, maxProducts: th.maxProducts };
@@ -1248,6 +1270,11 @@ function publicConfig() {
     hasGhToken: !!String(localConfig.githubToken || '').trim(),
     ghTokenHint: maskKey(localConfig.githubToken),
     autoCheckUpdate: localConfig.autoCheckUpdate !== false,
+    // Muse2API: địa chỉ trả nguyên (không bí mật); key CHỈ trả trạng thái
+    // đã lưu + dạng che — tuyệt đối không trả nguyên văn key.
+    muse2apiBase: normalizeMuse2apiBase(localConfig.muse2apiBase),
+    hasMuse2apiKey: !!String(localConfig.muse2apiKey || '').trim(),
+    muse2apiKeyHint: maskKey(localConfig.muse2apiKey),
     threads: threadOrder.map(function (id) {
       var t = threads[id];
       var ck = String(t.cookie || '');
@@ -1374,29 +1401,36 @@ async function fetchHotKeywords(t) {
   return list;
 }
 
-// ------------------------- CẦU NỐI MUSE.AI (Chat Bot Muse) -------------------------
-// Cơ chế: trang demo chạy ở localhost KHÔNG tự đọc/gõ được trang muse.ai
-// (khác origin, trình duyệt chặn). Vì vậy cần 1 extension Chrome MV3 nhỏ đi
-// kèm (thư mục muse-bridge-extension/) làm cầu nối — đúng họ kỹ thuật với
-// extension Viet69 lái tab Shopee: extension chạy content script TRÊN tab
-// muse.ai đã đăng nhập của chính người dùng, nhận prompt từ server demo qua
-// hàng đợi dưới đây, gõ vào khung chat muse.ai, chờ trả lời xong, trích
-// text và gửi kết quả về. Server demo chỉ giữ HÀNG ĐỢI + LỊCH SỬ CHAT trong
-// file state riêng state/muse-bridge.json (ghi atomic như mọi state khác —
-// tắt máy/mất điện không mất; chỉ mất khi người dùng bấm "Xóa chat").
+// ------------------------- CHAT BOT CLAUDE QUA MUSE2API -------------------------
+// Từ bản 2026.12.10-5: BỎ hẳn cơ chế extension lái phiên muse.ai. Server
+// demo TỰ xử lý hàng đợi chat bằng cách gọi thẳng Muse2API (server FastAPI
+// chạy trên máy người dùng, mặc định http://localhost:18610):
+//   POST {base}/v1/chat/completions  (kiểu OpenAI, Authorization: Bearer
+//   <key m2a_...>) -> choices[0].message.content là câu trả lời.
+// Muse2API tự lo phiên trình duyệt/tài khoản Muse của nó (người dùng
+// import cookie tài khoản Muse vào trang quản trị Muse2API 1 lần) — demo
+// KHÔNG cần extension, KHÔNG cần mở tab muse.ai, chỉ cần Muse2API đang chạy.
 //
-// Hàng đợi job: enqueue -> queued -> (extension /next lấy) running ->
-// (extension /result) done|error. Job running quá BRIDGE_JOB_TIMEOUT_MS mà
-// không có kết quả (extension sập / tab muse.ai bị đóng giữa chừng) sẽ tự
-// quay về queued ở lần /next hoặc /status kế tiếp — không kẹt hàng đợi.
+// Server demo vẫn giữ HÀNG ĐỢI + LỊCH SỬ CHAT trong file state riêng
+// state/muse-bridge.json (giữ tên file cũ để không mất lịch sử các bản
+// trước; ghi atomic như mọi state khác — tắt máy/mất điện không mất; chỉ
+// mất khi người dùng bấm "Xóa lịch sử chat").
+//
+// Hàng đợi job: enqueue -> queued -> (vòng xử lý nội bộ của server gọi
+// Muse2API) running -> done|error, TUẦN TỰ từng job một. Job đang running
+// mà server demo khởi động lại -> trả về queued lúc nạp state, server lên
+// là xử lý tiếp. Lỗi khi gọi API được PHÂN LOẠI: unreachable (Muse2API
+// chưa chạy/sai địa chỉ) / badkey (HTTP 401) / noaccount (HTTP 400 chứa
+// "没有可用账号" — Muse2API chưa import cookie tài khoản Muse) /
+// timeout / unknown (nguyên thông điệp + HTTP status).
 
 var BRIDGE_FILE = path.join(STATE_DIR, 'muse-bridge.json');
-var BRIDGE_JOB_TIMEOUT_MS = Number(process.env.BRIDGE_JOB_TIMEOUT_MS) || 180000; // 180 giây
-var BRIDGE_HEARTBEAT_FRESH_MS = 15000; // heartbeat trong 15 giây gần nhất = extension còn kết nối
+var BRIDGE_JOB_STALE_MS = MUSE2API_TIMEOUT_MS + 60000; // job running quá hạn này (đệm trên timeout gọi API) -> fail timeout
+var MUSE2API_PROBE_TTL_MS = 15000; // trạng thái kết nối Muse2API được thăm dò lại tối đa mỗi 15 giây
 
 function emptyBridge() {
   return {
-    version: 1, jobs: [], history: [], heartbeat: null,
+    version: 1, jobs: [], history: [],
     templates: [],                              // câu hỏi mẫu TỰ THÊM của người dùng: [{ id, label, prompt }]
     replyForm: { enabled: false, text: '' }     // form trả lời mặc định: khi enabled, tự nối vào cuối mọi prompt gửi đi
   };
@@ -1409,13 +1443,13 @@ function loadBridge() {
       if (b && b.version === 1) {
         if (!Array.isArray(b.jobs)) b.jobs = [];
         if (!Array.isArray(b.history)) b.history = [];
-        if (b.heartbeat === undefined) b.heartbeat = null;
+        delete b.heartbeat; // tàn dư cơ chế extension cũ (đã gỡ) — dọn khỏi state
         if (!Array.isArray(b.templates)) b.templates = [];   // state cũ chưa có câu hỏi mẫu tự thêm
         if (!b.replyForm || typeof b.replyForm !== 'object') b.replyForm = { enabled: false, text: '' };
         if (b.replyForm.enabled === undefined) b.replyForm.enabled = false;
         if (typeof b.replyForm.text !== 'string') b.replyForm.text = '';
-        // Server tắt giữa lúc job đang running -> trả về queued để extension
-        // (khi mở lại) nhận làm tiếp, không kẹt.
+        // Server tắt giữa lúc job đang running -> trả về queued để vòng xử
+        // lý nội bộ (khi server lên lại) nhận làm tiếp, không kẹt.
         b.jobs.forEach(function (j) { if (j.status === 'running') { j.status = 'queued'; j.startedAt = null; } });
         return b;
       }
@@ -1508,7 +1542,7 @@ function parseGroupedKeywords(text) {
 }
 
 // Prompt ĐÀO SÂU cố định (tiếng Anh) — dựng phía server từ { seed, count }
-// để format yêu cầu với Muse.ai luôn nhất quán.
+// để format yêu cầu với Muse (qua Muse2API) luôn nhất quán.
 function buildDeepdivePrompt(seed, n) {
   return "For the Shopee Singapore keyword '" + seed + "', give me an in-depth expansion of related and long-tail keywords that real buyers search for. " +
     'Organize them into groups by sub-topic or search intent. ' +
@@ -1516,37 +1550,275 @@ function buildDeepdivePrompt(seed, n) {
     'Give about ' + n + ' keywords in total. English only, no explanations, no intro, no conclusion.';
 }
 
-// Job running quá hạn mà chưa có kết quả -> trả về queued (extension chết
-// giữa chừng không làm kẹt hàng đợi). Trả true nếu có thay đổi.
-function bridgeRequeueStale() {
+// ------------------------- CLIENT MUSE2API + PHÂN LOẠI LỖI -------------------------
+
+function apiError(msg, type) {
+  var e = new Error(msg);
+  e.isApiError = true;
+  e.errType = type || 'unknown';
+  return e;
+}
+
+function apiNetText(e) {
+  if (e && e.name === 'AbortError') return 'quá thời gian chờ';
+  var cause = (e && e.cause && (e.cause.code || e.cause.message)) || '';
+  return ((e && e.message) || String(e)) + (cause ? ' (' + cause + ')' : '');
+}
+
+// Trích thông điệp lỗi từ body của Muse2API (FastAPI trả {"detail": "..."};
+// dạng OpenAI trả {"error": {"message": "..."}}) — đọc phòng thủ nhiều dạng.
+function muse2apiErrMessage(data, rawText) {
+  if (data && typeof data === 'object') {
+    if (typeof data.detail === 'string' && data.detail) return data.detail;
+    if (data.error && typeof data.error === 'object' && data.error.message) return String(data.error.message);
+    if (typeof data.error === 'string' && data.error) return data.error;
+    if (typeof data.message === 'string' && data.message) return data.message;
+  }
+  var t = String(rawText || '').trim();
+  return t ? t.slice(0, 300) : '';
+}
+
+// Gọi 1 request tới Muse2API. key=null -> không gửi header Authorization
+// (cho /healthz). Trả { status, data, rawText, message }; lỗi mạng/timeout
+// thì NÉM ra để nơi gọi phân loại (AbortError = timeout).
+async function muse2apiRaw(base, pathname, opts, timeoutMs, key) {
+  var ctrl = new AbortController();
+  var timer = setTimeout(function () { ctrl.abort(); }, timeoutMs);
+  try {
+    var headers = {};
+    if (opts && opts.body) headers['content-type'] = 'application/json';
+    if (key) headers['Authorization'] = 'Bearer ' + key;
+    var res = await fetch(normalizeMuse2apiBase(base) + pathname, {
+      method: (opts && opts.method) || 'GET',
+      headers: headers,
+      body: opts ? opts.body : undefined,
+      signal: ctrl.signal
+    });
+    var rawText = await res.text();
+    var data = null;
+    try { data = JSON.parse(rawText); } catch (e) { data = null; }
+    return { status: res.status, data: data, rawText: rawText, message: muse2apiErrMessage(data, rawText) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Kiểm tra kết nối Muse2API: GET /healthz (không key) rồi GET /v1/models
+// (có key). Phân loại: ok / unreachable / badkey / unknown.
+async function probeMuse2api(base, key) {
+  base = normalizeMuse2apiBase(base);
+  key = String(key || '').trim();
+  var h;
+  try {
+    h = await muse2apiRaw(base, '/healthz', null, MUSE2API_PROBE_TIMEOUT_MS, null);
+  } catch (e) {
+    return { state: 'unreachable', message: 'Không gọi được Muse2API tại ' + base + ' (' + apiNetText(e) + '). Hãy mở app Muse2API trên máy bạn trước, rồi kiểm tra lại.' };
+  }
+  if (h.status < 200 || h.status >= 300) {
+    return { state: 'unknown', message: 'Địa chỉ ' + base + ' có phản hồi nhưng /healthz trả HTTP ' + h.status + (h.message ? ': ' + h.message : '') + ' — có thể đây không phải Muse2API. Kiểm tra lại địa chỉ.' };
+  }
+  if (!key) {
+    return { state: 'badkey', message: 'Muse2API đang chạy tại ' + base + ' nhưng CHƯA có API key — hãy dán key dạng m2a_... (lấy trong trang quản trị Muse2API) vào ô API key rồi bấm Lưu.' };
+  }
+  var m;
+  try {
+    m = await muse2apiRaw(base, '/v1/models', null, MUSE2API_PROBE_TIMEOUT_MS, key);
+  } catch (e) {
+    return { state: 'unreachable', message: 'Muse2API tại ' + base + ' trả lời /healthz nhưng gọi /v1/models lại lỗi (' + apiNetText(e) + '). Thử kiểm tra lại sau ít giây.' };
+  }
+  if (m.status === 401) {
+    return { state: 'badkey', message: 'Muse2API từ chối API key (HTTP 401' + (m.message ? ': ' + m.message : '') + '). Key sai hoặc đã bị đổi — lấy lại key m2a_... trong trang quản trị Muse2API.' };
+  }
+  if (m.status < 200 || m.status >= 300) {
+    return { state: 'unknown', message: 'Muse2API /v1/models trả HTTP ' + m.status + (m.message ? ': ' + m.message : '') + '.' };
+  }
+  return { state: 'ok', message: 'Đã kết nối Muse2API tại ' + base + ' — server đang chạy và API key đúng. Sẵn sàng chat.' };
+}
+
+// Trạng thái kết nối Muse2API gần nhất (runtime, không lưu đĩa): suy từ
+// lần thăm dò / lần gọi chat gần nhất. /status chỉ ĐỌC trạng thái này và
+// kích thăm dò nền khi quá hạn — không chặn response chờ mạng.
+var apiProbe = { state: 'unknown', message: '', at: 0, probing: false };
+
+function setApiProbe(state, message) {
+  apiProbe.state = state;
+  apiProbe.message = message || '';
+  apiProbe.at = Date.now();
+}
+
+function currentApiState() {
+  if (!String(localConfig.muse2apiKey || '').trim()) return 'unset';
+  return apiProbe.state || 'unknown';
+}
+
+function refreshApiProbe() {
+  var key = String(localConfig.muse2apiKey || '').trim();
+  if (!key) {
+    setApiProbe('unset', 'Chưa cấu hình API key Muse2API — dán key m2a_... ở tab 🧰 Công cụ của popup chat.');
+    return;
+  }
+  if (apiProbe.probing || (Date.now() - apiProbe.at < MUSE2API_PROBE_TTL_MS)) return;
+  apiProbe.probing = true;
+  probeMuse2api(localConfig.muse2apiBase, key).then(function (r) {
+    setApiProbe(r.state, r.message);
+    apiProbe.probing = false;
+  }, function () { apiProbe.probing = false; });
+}
+
+// Gọi chat 1 prompt tới Muse2API (kiểu OpenAI, stream:false). Trả nội
+// dung text của choices[0].message.content; lỗi thì ném apiError đã phân
+// loại (unreachable / badkey / noaccount / timeout / unknown).
+async function callMuse2apiChat(prompt) {
+  var base = normalizeMuse2apiBase(localConfig.muse2apiBase);
+  var key = String(localConfig.muse2apiKey || '').trim();
+  if (!key) {
+    throw apiError('Chưa cấu hình API key Muse2API — dán key m2a_... ở tab 🧰 Công cụ của popup chat rồi gửi lại.', 'badkey');
+  }
+  var r;
+  try {
+    r = await muse2apiRaw(base, '/v1/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({
+        model: 'muse-spark',
+        messages: [{ role: 'user', content: prompt }],
+        stream: false
+      })
+    }, MUSE2API_TIMEOUT_MS, key);
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      throw apiError('Muse2API quá ' + Math.round(MUSE2API_TIMEOUT_MS / 1000) + ' giây không trả lời (timeout). Muse2API có thể đang bận hoặc tài khoản Muse bị chậm — thử gửi lại sau.', 'timeout');
+    }
+    throw apiError('Không gọi được Muse2API tại ' + base + ' (' + apiNetText(e) + '). Hãy mở app Muse2API trên máy bạn trước rồi gửi lại.', 'unreachable');
+  }
+  if (r.status === 401) {
+    throw apiError('Muse2API từ chối API key (HTTP 401' + (r.message ? ': ' + r.message : '') + '). Key sai hoặc đã bị đổi — lấy lại key m2a_... trong trang quản trị Muse2API, dán vào tab 🧰 Công cụ rồi gửi lại.', 'badkey');
+  }
+  if (r.status === 400 && String(r.rawText || '').indexOf('没有可用账号') !== -1) {
+    throw apiError('Muse2API chưa có tài khoản Muse khả dụng (' + (r.message || '没有可用账号') + '). Hãy mở trang quản trị Muse2API và IMPORT COOKIE tài khoản Muse trước, rồi gửi lại.', 'noaccount');
+  }
+  if (r.status < 200 || r.status >= 300) {
+    throw apiError('Muse2API trả HTTP ' + r.status + (r.message ? ': ' + r.message : '') + '.', 'unknown');
+  }
+  var content = (r.data && Array.isArray(r.data.choices) && r.data.choices[0] && r.data.choices[0].message)
+    ? r.data.choices[0].message.content : null;
+  if (typeof content !== 'string' || !content.trim()) {
+    throw apiError('Muse2API trả HTTP ' + r.status + ' nhưng không có nội dung trả lời (choices[0].message.content rỗng). Thử gửi lại sau.', 'unknown');
+  }
+  return content;
+}
+
+// ------------------------- VÒNG XỬ LÝ HÀNG ĐỢI CHAT (nội bộ server) -------------------------
+
+// Chốt kết quả 1 job: trích từ khóa (phẳng hoặc theo nhóm cho đào sâu),
+// ghi lịch sử chat, lưu đĩa — đúng pipeline kết quả như cơ chế cũ. Job đã
+// có kết quả (vd watchdog chốt trước) thì bỏ qua, không ghi lịch sử 2 lần.
+function finishBridgeJob(job, ok, text, errInfo) {
+  if (job.status === 'done' || job.status === 'error') return;
+  job.ok = ok;
+  job.text = ok ? String(text || '') : '';
+  job.error = ok ? '' : ((errInfo && errInfo.message) || 'Muse2API báo lỗi không rõ lý do');
+  job.errorType = ok ? '' : ((errInfo && errInfo.type) || 'unknown');
+  if (ok && job.type === 'deepdive') {
+    var parsedDd = parseGroupedKeywords(job.text);
+    job.groups = parsedDd.groups;
+    job.keywords = parsedDd.flat;
+  } else {
+    job.groups = null;
+    job.keywords = ok ? extractKeywords(job.text) : [];
+  }
+  job.status = ok ? 'done' : 'error';
+  job.finishedAt = new Date().toISOString();
+  bridge.history.push({
+    role: 'assistant', at: job.finishedAt, jobId: job.id,
+    ok: ok,
+    text: ok ? job.text : ('⚠ ' + job.error),
+    keywords: job.keywords,
+    groups: job.groups || null,
+    type: job.type || 'chat',
+    seed: job.seed || null
+  });
+  if (bridge.history.length > 120) bridge.history = bridge.history.slice(-120);
+  saveBridge();
+}
+
+var bridgeProcessing = false;
+
+function kickBridgeQueue() {
+  if (bridgeProcessing) return;
+  bridgeProcessing = true;
+  processBridgeQueue().then(function () {
+    bridgeProcessing = false;
+  }, function (e) {
+    bridgeProcessing = false;
+    console.error('Lỗi vòng xử lý hàng đợi chat:', (e && e.message) || e);
+  });
+}
+
+// Xử lý TUẦN TỰ từng job queued: gọi Muse2API -> chốt kết quả -> job kế
+// tiếp. Lỗi 1 job không chặn các job sau trong hàng đợi.
+async function processBridgeQueue() {
+  for (;;) {
+    var job = null;
+    for (var i = 0; i < bridge.jobs.length; i++) {
+      if (bridge.jobs[i].status === 'queued') { job = bridge.jobs[i]; break; }
+    }
+    if (!job) return;
+    job.status = 'running';
+    job.startedAt = new Date().toISOString();
+    job.error = '';
+    job.errorType = '';
+    saveBridge();
+    try {
+      var text = await callMuse2apiChat(job.prompt);
+      if (job.status !== 'running') continue; // watchdog đã chốt job này trong lúc chờ
+      finishBridgeJob(job, true, text, null);
+      setApiProbe('ok', 'Đã kết nối Muse2API — server đang chạy và API key đúng. Sẵn sàng chat.');
+    } catch (e) {
+      if (job.status !== 'running') continue;
+      var et = (e && e.errType) || 'unknown';
+      var em = String((e && e.message) || e);
+      finishBridgeJob(job, false, '', { type: et, message: em });
+      if (et === 'badkey' || et === 'noaccount' || et === 'unreachable') setApiProbe(et, em);
+    }
+  }
+}
+
+// Watchdog: job running quá BRIDGE_JOB_STALE_MS mà vòng xử lý chưa chốt
+// được (đường gọi API treo bất thường ngoài tầm AbortController) -> chốt
+// lỗi timeout để hàng đợi không kẹt.
+function bridgeFailStaleJobs() {
   var now = Date.now(), changed = false;
   bridge.jobs.forEach(function (j) {
     if (j.status === 'running' && j.startedAt &&
-        (now - new Date(j.startedAt).getTime() > BRIDGE_JOB_TIMEOUT_MS)) {
-      j.status = 'queued';
-      j.startedAt = null;
+        (now - new Date(j.startedAt).getTime() > BRIDGE_JOB_STALE_MS)) {
+      finishBridgeJob(j, false, '', {
+        type: 'timeout',
+        message: 'Job chờ Muse2API quá ' + Math.round(BRIDGE_JOB_STALE_MS / 1000) + ' giây mà chưa xong — đã chốt lỗi timeout. Thử gửi lại sau.'
+      });
       changed = true;
     }
   });
-  if (changed) saveBridge();
   return changed;
 }
+setInterval(bridgeFailStaleJobs, 5000);
 
 function bridgePublicStatus() {
-  bridgeRequeueStale();
-  var hb = bridge.heartbeat;
-  var connected = !!(hb && hb.at && (Date.now() - new Date(hb.at).getTime() <= BRIDGE_HEARTBEAT_FRESH_MS));
+  bridgeFailStaleJobs();
+  refreshApiProbe();
   var queued = 0, running = 0;
   bridge.jobs.forEach(function (j) {
     if (j.status === 'queued') queued++;
     else if (j.status === 'running') running++;
   });
+  var st = currentApiState();
   return {
     ok: true,
-    extensionConnected: connected,
-    museTabOpen: hb ? !!hb.museTabOpen : false,
-    loggedIn: hb ? (hb.loggedIn === undefined || hb.loggedIn === null ? null : !!hb.loggedIn) : null,
-    lastHeartbeatAt: hb ? hb.at : null,
+    apiConfigured: !!String(localConfig.muse2apiKey || '').trim(),
+    apiState: st,
+    apiMessage: st === 'unset'
+      ? 'Chưa cấu hình API key Muse2API — dán key m2a_... ở tab 🧰 Công cụ của popup chat.'
+      : (apiProbe.message || ''),
+    base: normalizeMuse2apiBase(localConfig.muse2apiBase),
     queueLength: queued,
     runningCount: running,
     jobs: bridge.jobs.slice(-10).map(function (j) {
@@ -1554,7 +1826,7 @@ function bridgePublicStatus() {
         id: j.id, prompt: j.displayPrompt || j.prompt, status: j.status,
         type: j.type || 'chat', seed: j.seed || null,
         createdAt: j.createdAt, startedAt: j.startedAt, finishedAt: j.finishedAt,
-        ok: j.ok, error: j.error || '',
+        ok: j.ok, error: j.error || '', errorType: j.errorType || '',
         keywordCount: (j.keywords || []).length,
         groupCount: (j.groups || []).length
       };
@@ -1908,23 +2180,11 @@ var server = http.createServer(async function (req, res) {
   var u = new URL(req.url, 'http://localhost');
   var p = u.pathname;
 
-  // CORS cho riêng nhóm endpoint cầu nối muse.ai: extension gọi các endpoint
-  // này từ ngữ cảnh extension/muse.ai (khác origin) — chỉ nới CORS cho đúng
-  // nhóm /api/muse-bridge/*, các endpoint còn lại giữ nguyên không CORS.
-  var isBridgePath = p.indexOf('/api/muse-bridge/') === 0;
-  if (isBridgePath) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'content-type');
-    res.setHeader('Access-Control-Allow-Private-Network', 'true');
-    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-  }
-
   try {
-    // ---- Cầu nối Muse.ai: hàng đợi job cho extension ----
-    // Người dùng (qua UI) enqueue prompt -> extension đang chạy trên tab
-    // muse.ai poll /next để lấy job -> gõ prompt vào muse.ai -> chờ trả
-    // lời -> POST /result về. UI đọc /status mỗi 1,5 giây để vẽ khung chat.
+    // ---- Chat Bot Muse qua Muse2API: hàng đợi job ----
+    // Người dùng (qua UI) enqueue prompt -> server demo TỰ xử lý hàng đợi
+    // bằng cách gọi Muse2API (xem processBridgeQueue) -> kết quả về thẳng
+    // lịch sử chat. UI đọc /status mỗi 1,5 giây để vẽ khung chat.
     if (req.method === 'POST' && p === '/api/muse-bridge/enqueue') {
       var eb = await readBody(req);
       var jobType = 'chat', jobSeed = null, original = '', displayText = '';
@@ -1946,9 +2206,9 @@ var server = http.createServer(async function (req, res) {
         displayText = original;
       }
       // FORM TRẢ LỜI MẶC ĐỊNH: khi bật, đoạn form được nối vào cuối prompt
-      // GỬI ĐI (job.prompt — extension gõ nguyên văn vào Muse.ai), áp
-      // dụng cho cả chat thường LẪN job đào sâu. Lịch sử chat chỉ lưu/hiện
-      // prompt GỐC (displayPrompt) cho gọn.
+      // GỬI ĐI (job.prompt — gửi nguyên văn tới Muse2API), áp dụng cho cả
+      // chat thường LẪN job đào sâu. Lịch sử chat chỉ lưu/hiện prompt GỐC
+      // (displayPrompt) cho gọn.
       var fullPrompt = original;
       var rf = bridge.replyForm;
       if (rf && rf.enabled && String(rf.text || '').trim()) {
@@ -1958,14 +2218,21 @@ var server = http.createServer(async function (req, res) {
         id: genJobId(), prompt: fullPrompt, displayPrompt: displayText,
         type: jobType, seed: jobSeed, status: 'queued',
         createdAt: new Date().toISOString(), startedAt: null, finishedAt: null,
-        ok: null, text: '', keywords: [], groups: null, error: ''
+        ok: null, text: '', keywords: [], groups: null, error: '', errorType: ''
       };
       bridge.jobs.push(job);
       if (bridge.jobs.length > 100) bridge.jobs = bridge.jobs.slice(-100);
       bridge.history.push({ role: 'user', at: job.createdAt, text: displayText, jobId: job.id, type: jobType, seed: jobSeed });
       if (bridge.history.length > 120) bridge.history = bridge.history.slice(-120);
       saveBridge();
-      return sendJson(res, 200, { ok: true, jobId: job.id, status: job.status, type: jobType });
+      kickBridgeQueue();
+      // Kèm trạng thái API để UI cảnh báo ngay khi chưa kết nối được
+      // Muse2API (job vẫn xếp hàng đợi, chạy khi kết nối xong).
+      return sendJson(res, 200, {
+        ok: true, jobId: job.id, status: job.status, type: jobType,
+        apiConfigured: !!String(localConfig.muse2apiKey || '').trim(),
+        apiState: currentApiState()
+      });
     }
 
     // ---- Câu hỏi mẫu TỰ THÊM (templates) + Form trả lời mặc định ----
@@ -2019,69 +2286,57 @@ var server = http.createServer(async function (req, res) {
       return sendJson(res, 200, { ok: true, replyForm: bridge.replyForm });
     }
 
-    if (req.method === 'GET' && p === '/api/muse-bridge/next') {
-      bridgeRequeueStale();
-      var nextJob = null;
-      for (var ji = 0; ji < bridge.jobs.length; ji++) {
-        if (bridge.jobs[ji].status === 'queued') { nextJob = bridge.jobs[ji]; break; }
-      }
-      if (!nextJob) return sendJson(res, 200, { ok: true, jobId: null, prompt: null });
-      nextJob.status = 'running';
-      nextJob.startedAt = new Date().toISOString();
-      saveBridge();
-      return sendJson(res, 200, { ok: true, jobId: nextJob.id, prompt: nextJob.prompt });
-    }
-
-    if (req.method === 'POST' && p === '/api/muse-bridge/result') {
-      var zb = await readBody(req);
-      var zjob = null;
-      bridge.jobs.forEach(function (j) { if (j.id === String(zb.jobId || '')) zjob = j; });
-      if (!zjob) return sendJson(res, 404, { ok: false, error: 'Không tìm thấy job ' + String(zb.jobId || '') + ' trong hàng đợi.' });
-      if (zjob.status === 'done' || zjob.status === 'error') {
-        // Extension gửi trùng kết quả (vd mạng chập chờn) — bỏ qua, không ghi lịch sử 2 lần
-        return sendJson(res, 200, { ok: true, jobId: zjob.id, status: zjob.status, duplicate: true });
-      }
-      var zok = zb.ok === true;
-      zjob.ok = zok;
-      zjob.text = zok ? String(zb.text || '') : '';
-      zjob.error = zok ? '' : String(zb.error || 'Extension báo lỗi không rõ lý do');
-      if (zok && zjob.type === 'deepdive') {
-        var parsedDd = parseGroupedKeywords(zjob.text);
-        zjob.groups = parsedDd.groups;
-        zjob.keywords = parsedDd.flat;
-      } else {
-        zjob.groups = null;
-        zjob.keywords = zok ? extractKeywords(zjob.text) : [];
-      }
-      zjob.status = zok ? 'done' : 'error';
-      zjob.finishedAt = new Date().toISOString();
-      bridge.history.push({
-        role: 'assistant', at: zjob.finishedAt, jobId: zjob.id,
-        ok: zok,
-        text: zok ? zjob.text : ('⚠ Lỗi từ extension: ' + zjob.error),
-        keywords: zjob.keywords,
-        groups: zjob.groups || null,
-        type: zjob.type || 'chat',
-        seed: zjob.seed || null
-      });
-      if (bridge.history.length > 120) bridge.history = bridge.history.slice(-120);
-      saveBridge();
-      return sendJson(res, 200, { ok: true, jobId: zjob.id, status: zjob.status, keywordCount: zjob.keywords.length });
-    }
-
-    if (req.method === 'POST' && p === '/api/muse-bridge/heartbeat') {
-      var hb2 = await readBody(req);
-      bridge.heartbeat = {
-        at: new Date().toISOString(),
-        museTabOpen: hb2.museTabOpen === true,
-        loggedIn: (hb2.loggedIn === undefined || hb2.loggedIn === null) ? null : (hb2.loggedIn === true)
-      };
-      saveBridge();
-      return sendJson(res, 200, { ok: true });
+    // Các endpoint CHỈ phục vụ extension cầu nối cũ (/next, /result,
+    // /heartbeat) đã bị GỠ từ bản 2026.12.10-5 — server demo nay tự gọi
+    // Muse2API. Trả 410 để extension cũ (nếu còn cài) hiểu rõ là phải gỡ.
+    if (p === '/api/muse-bridge/next' || p === '/api/muse-bridge/result' || p === '/api/muse-bridge/heartbeat') {
+      return sendJson(res, 410, { ok: false, error: 'Endpoint cầu nối extension đã bị gỡ từ bản 2026.12.10-5 — Chat Bot nay gọi thẳng Muse2API, không cần extension nữa. Hãy gỡ extension Muse Bridge khỏi Chrome.' });
     }
 
     if (req.method === 'GET' && p === '/api/muse-bridge/status') {
       return sendJson(res, 200, bridgePublicStatus());
+    }
+
+    // ---- Cấu hình Muse2API (địa chỉ + API key) ----
+    // Key là bí mật: chỉ ghi đè khi có key mới (để trống = giữ key đã lưu,
+    // giống hệt cách xử lý API key đối tác); clearKey=true mới xóa hẳn.
+    // Response chỉ trả trạng thái đã lưu + key dạng che.
+    if (req.method === 'POST' && p === '/api/muse2api/config') {
+      var mcb = await readBody(req);
+      if (typeof mcb.base === 'string') localConfig.muse2apiBase = normalizeMuse2apiBase(mcb.base);
+      if (typeof mcb.key === 'string' && mcb.key.trim()) localConfig.muse2apiKey = mcb.key.trim();
+      if (mcb.clearKey === true) localConfig.muse2apiKey = '';
+      saveConfig();
+      apiProbe.at = 0; // cấu hình đổi -> lần /status tới thăm dò lại ngay
+      refreshApiProbe();
+      kickBridgeQueue(); // có job đang chờ mà nay mới có key/chạy API thì xử lý luôn
+      return sendJson(res, 200, {
+        ok: true,
+        muse2apiBase: normalizeMuse2apiBase(localConfig.muse2apiBase),
+        hasMuse2apiKey: !!String(localConfig.muse2apiKey || '').trim(),
+        muse2apiKeyHint: maskKey(localConfig.muse2apiKey)
+      });
+    }
+
+    // ---- Kiểm tra kết nối Muse2API ----
+    // Body { base?, key? }: có truyền thì dùng giá trị ở ô nhập (để thử
+    // trước khi lưu), không thì dùng giá trị đã lưu trong config.
+    if (req.method === 'POST' && p === '/api/muse2api/check') {
+      var mkb = await readBody(req);
+      var chkBase = (typeof mkb.base === 'string' && mkb.base.trim()) ? mkb.base : localConfig.muse2apiBase;
+      var chkKey = (typeof mkb.key === 'string' && mkb.key.trim()) ? mkb.key.trim() : String(localConfig.muse2apiKey || '').trim();
+      var chkRes = await probeMuse2api(chkBase, chkKey);
+      // Đang kiểm tra đúng cấu hình đã lưu -> cập nhật luôn trạng thái chung
+      if (normalizeMuse2apiBase(chkBase) === normalizeMuse2apiBase(localConfig.muse2apiBase) &&
+          chkKey === String(localConfig.muse2apiKey || '').trim()) {
+        setApiProbe(chkRes.state, chkRes.message);
+      }
+      return sendJson(res, 200, {
+        ok: chkRes.state === 'ok',
+        state: chkRes.state,
+        message: chkRes.message,
+        base: normalizeMuse2apiBase(chkBase)
+      });
     }
 
     // Xóa chat: xóa LỊCH SỬ chat + các job đã xong/lỗi. Job đang chờ/đang
@@ -2585,6 +2840,11 @@ var server = http.createServer(async function (req, res) {
 initThreads();
 server.listen(PORT, function () {
   console.log('Shopee Pipeline Demo (đa luồng) đang chạy: http://localhost:' + PORT);
+  // Chat Bot Muse: thăm dò trạng thái Muse2API + xử lý tiếp các job chat
+  // còn đang chờ/dang dở từ trước khi server tắt (job running đã được trả
+  // về queued lúc nạp state).
+  refreshApiProbe();
+  kickBridgeQueue();
   threadOrder.forEach(function (id) {
     var t = threads[id];
     if (t.state.input && !t.state.finished) {
