@@ -90,6 +90,10 @@ var PARTNER_PROBE_TIMEOUT_MS = Number(process.env.PARTNER_PROBE_TIMEOUT_MS) || 1
 // Địa chỉ GitHub API — ghi đè bằng biến môi trường GITHUB_API_BASE khi cần
 // test với mock cục bộ. Mặc định là địa chỉ thật của GitHub.
 var GITHUB_API = (process.env.GITHUB_API_BASE || 'https://api.github.com').replace(/\/+$/, '');
+// Repo chính thức của dự án — CÀI SẴN trong code: người dùng phổ thông KHÔNG
+// cần nhập repo, bấm "Kiểm tra cập nhật" là chạy ngay với repo này. Chỉ khi
+// config có githubRepo khác (dev đổi repo) thì giá trị đã lưu được ưu tiên.
+var DEFAULT_GITHUB_REPO = 'namheheh/shopee-pipeline-tool';
 var GITHUB_TIMEOUT_MS = Number(process.env.GITHUB_TIMEOUT_MS) || 60000; // timeout gọi GitHub API + tải gói cập nhật
 var VERSION_FILE = path.join(ROOT, 'VERSION');
 var BACKUP_DIR = path.join(ROOT, 'backup');
@@ -1237,7 +1241,10 @@ function publicConfig() {
     // Tự cập nhật qua GitHub: token CHỈ trả trạng thái đã lưu + dạng che,
     // tuyệt đối không trả nguyên văn token (giống hệt cách xử lý API key).
     version: APP_VERSION,
-    githubRepo: String(localConfig.githubRepo || ''),
+    // Repo hiệu lực: giá trị đã lưu, chưa lưu thì là repo mặc định của dự án
+    // (để ô Repo trên giao diện luôn được điền sẵn, kể cả config trống).
+    githubRepo: String(localConfig.githubRepo || DEFAULT_GITHUB_REPO),
+    defaultGithubRepo: DEFAULT_GITHUB_REPO,
     hasGhToken: !!String(localConfig.githubToken || '').trim(),
     ghTokenHint: maskKey(localConfig.githubToken),
     autoCheckUpdate: localConfig.autoCheckUpdate !== false,
@@ -1662,12 +1669,15 @@ async function fetchLatestRelease(repoFull, token) {
   return rel;
 }
 
-// Kiểm tra cập nhật thuần (không thay đổi gì trên đĩa). repo/token truyền
-// vào (từ ô nhập) được ưu tiên; không truyền thì dùng giá trị đã lưu.
+// Kiểm tra cập nhật thuần (không thay đổi gì trên đĩa). Thứ tự ưu tiên repo:
+// giá trị truyền vào (từ ô nhập) → repo đã lưu trong config → repo MẶC ĐỊNH
+// của dự án (DEFAULT_GITHUB_REPO, cài sẵn). Nhờ mức mặc định này, người dùng
+// không còn bị chặn bởi lỗi "Chưa nhập Repo" — bấm Kiểm tra là chạy ngay.
 async function checkUpdate(repoInput, tokenInput) {
-  var repoFull = parseGithubRepo(repoInput !== undefined && repoInput !== null && String(repoInput).trim() ? repoInput : localConfig.githubRepo);
+  var repoFull = parseGithubRepo(repoInput !== undefined && repoInput !== null && String(repoInput).trim() ? repoInput : localConfig.githubRepo)
+    || parseGithubRepo(DEFAULT_GITHUB_REPO);
   if (!repoFull) {
-    throw updateError('Chưa nhập Repo GitHub hợp lệ. Hãy nhập dạng owner/tên-repo (vd: ten-ban/shopee-pipeline-demo) ở khối Cập nhật tự động rồi bấm Kiểm tra cập nhật.', 'repo');
+    throw updateError('Repo GitHub không hợp lệ và repo mặc định của dự án cũng không đọc được — hãy báo lại lỗi này.', 'repo');
   }
   var token = (tokenInput !== undefined && tokenInput !== null) ? String(tokenInput).trim() : String(localConfig.githubToken || '').trim();
   var rel = await fetchLatestRelease(repoFull, token);

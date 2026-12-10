@@ -443,8 +443,11 @@ Phiên bản hiện tại của bản demo đang chạy được ghi trong file 
 
 ### Thiết lập (làm 1 lần)
 
-1. Nhập **Repo GitHub** dạng `owner/tên-repo` (dán cả URL `https://github.com/owner/tên-repo` cũng được).
-2. Nếu repo để **Private**: nhập **GitHub Token** có quyền **đọc nội dung repo** (fine-grained token:
+1. **Repo GitHub: KHÔNG cần nhập.** Repo của dự án (`namheheh/shopee-pipeline-tool`) đã được **cài sẵn**
+   trong demo — ô Repo luôn hiện sẵn giá trị này kèm ghi chú "đã cài sẵn, không cần sửa", và nút
+   **Kiểm tra cập nhật** bấm là chạy ngay. Chỉ khi được hướng dẫn dùng repo khác (ví dụ bản fork cho dev)
+   mới cần sửa ô này (chấp nhận dạng `owner/tên-repo` hoặc dán cả URL `https://github.com/owner/tên-repo`).
+2. Nếu repo để **Private** (repo của dự án đang để Private): nhập **GitHub Token** có quyền **đọc nội dung repo** (fine-grained token:
    quyền *Contents: Read-only* trên đúng repo đó; hoặc classic token có scope `repo`). Repo **Public** thì không cần token.
    Token được lưu trong `config.local.json` trên máy này giống API key đối tác — giao diện **không bao giờ hiện lại
    nguyên văn token** (chỉ hiện trạng thái đã lưu + vài ký tự che), và token không được gửi đi đâu ngoài GitHub.

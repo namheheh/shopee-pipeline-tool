@@ -243,7 +243,8 @@
           Sau khi cập nhật xong phải <b>tắt server rồi mở lại</b> mới chạy code mới.</p>
         <div>
           <label>Repo GitHub (dạng owner/tên-repo)</label>
-          <input id="ghRepo" type="text" placeholder="vd: ten-ban/shopee-pipeline-demo" autocomplete="off">
+          <input id="ghRepo" type="text" value="namheheh/shopee-pipeline-tool" placeholder="vd: ten-ban/shopee-pipeline-demo" autocomplete="off">
+          <div class="muted" style="margin-top:5px">Repo của dự án — đã cài sẵn, không cần sửa. Chỉ đổi khi được hướng dẫn dùng repo khác.</div>
         </div>
         <div style="margin-top:10px">
           <label>GitHub Token — chỉ cần khi repo để Private (token có quyền đọc nội dung repo)</label>
@@ -933,7 +934,7 @@ function renderUpdateCfg(cfg) {
   if (!cfg) return;
   if (cfg.version) $('appVersion').textContent = cfg.version;
   // Không ghi đè ô repo khi người dùng đang gõ dở trong lúc refresh nền chạy
-  if (document.activeElement !== $('ghRepo')) $('ghRepo').value = cfg.githubRepo || '';
+  if (document.activeElement !== $('ghRepo')) $('ghRepo').value = cfg.githubRepo || 'namheheh/shopee-pipeline-tool';
   $('ghAutoCheck').checked = cfg.autoCheckUpdate !== false;
   $('ghTokenStatus').textContent = cfg.hasGhToken
     ? ('Đã lưu token trên máy này: ' + (cfg.ghTokenHint || '••••••') + ' (để trống ô token khi lưu = giữ token này).')
@@ -1001,12 +1002,13 @@ $('btnUpdateApply').onclick = function () {
   });
 };
 
-// Tự kiểm tra khi mở web: chỉ 1 lần lúc tải trang, khi công tắc đang bật
-// và đã có repo được lưu. Chạy im lặng — có bản mới thì nút Cập nhật hiện ra.
+// Tự kiểm tra khi mở web: chỉ 1 lần lúc tải trang, khi công tắc đang bật.
+// Repo đã có mặc định cài sẵn phía server nên không cần chờ người dùng nhập
+// repo mới kiểm tra. Chạy im lặng — có bản mới thì nút Cập nhật hiện ra.
 function maybeAutoCheckUpdate(cfg) {
   if (updateCheckedOnce) return;
   updateCheckedOnce = true;
-  if (cfg && cfg.autoCheckUpdate !== false && String(cfg.githubRepo || '').trim()) {
+  if (cfg && cfg.autoCheckUpdate !== false) {
     doUpdateCheck(true);
   }
 }
