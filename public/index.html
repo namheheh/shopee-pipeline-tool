@@ -160,34 +160,45 @@
   #chatFab .fab-dot.off { background: #ff5147; }
   #chatFab .fab-badge { display: none; background: #ee4d2d; color: #fff; border-radius: 999px; font-size: 11.5px; font-weight: 800; padding: 1px 7px; }
   #chatFab .fab-badge.show { display: inline-block; }
-  #claudePanel { position: fixed; right: 18px; bottom: 76px; z-index: 201; width: 400px; max-width: 94vw; height: 600px; max-height: 82vh; display: none; flex-direction: column; background: #1d232e; border: 1px solid #3a4557; border-radius: 14px; box-shadow: 0 14px 44px rgba(0,0,0,.55); overflow: hidden; }
+  #claudePanel { position: fixed; right: 18px; bottom: 76px; z-index: 201; width: 400px; max-width: 94vw; height: 600px; max-height: 82vh; display: none; flex-direction: column; background: #1d232e; border: 1px solid #3a4557; border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.62), 0 4px 14px rgba(0,0,0,.45); overflow: hidden; }
   #claudePanel.open { display: flex; }
   #claudePanel.large { width: 720px; max-width: 94vw; height: 88vh; max-height: 88vh; }
   .claude-panel-head { flex: none; padding: 10px 12px; border-bottom: 1px solid #2d3646; background: #232b38; }
   .claude-panel-title { display: flex; align-items: center; gap: 8px; }
-  .claude-panel-title .t { font-size: 14.5px; font-weight: 700; color: #e8ebef; flex: 1; }
-  .claude-icon-btn { background: #1d232e; border: 1px solid #3a4557; color: #cfd6df; border-radius: 7px; padding: 5px 9px; font-size: 13px; cursor: pointer; flex: none; }
-  .claude-icon-btn:hover { color: #fff; border-color: #ee4d2d; }
+  .claude-panel-title .t { font-size: 14px; font-weight: 600; color: #e8ebef; flex: 1; }
+  .claude-icon-btn { background: transparent; border: 1px solid transparent; color: #aeb8c4; width: 28px; height: 28px; padding: 0; border-radius: 8px; font-size: 15px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: none; }
+  .claude-icon-btn:hover { background: #2d3646; color: #fff; }
   #claudePanel .keyinfo { font-size: 12px; margin-top: 6px; }
   #claudeConnectHint { font-size: 12px; color: #9aa5b3; margin-top: 6px; line-height: 1.5; }
-  .claude-scroll { flex: 1; overflow-y: auto; padding: 10px 12px; min-height: 0; }
-  .claude-scroll .chat-box { max-height: none; margin-top: 8px; }
+  .claude-scroll { flex: 1; overflow-y: auto; padding: 12px; min-height: 0; scrollbar-width: thin; scrollbar-color: #3a4557 transparent; }
+  .claude-scroll::-webkit-scrollbar { width: 6px; }
+  .claude-scroll::-webkit-scrollbar-thumb { background: #3a4557; border-radius: 3px; }
+  .claude-scroll::-webkit-scrollbar-track { background: transparent; }
+  #claudeQueue { font-size: 11.5px; color: #77828f; margin-bottom: 8px; }
+  #claudePanel .chat-box { max-height: none; overflow: visible; border: 0; background: transparent; padding: 0; margin-top: 0; gap: 8px; }
+  #claudePanel .chat-box .empty { color: #77828f; font-size: 12.5px; line-height: 1.6; text-align: center; padding: 28px 16px; }
   /* Thanh tab con trong popup chat: 💬 Chat | 🔑 Từ khóa | 🧰 Công cụ */
-  .claude-subtabs { flex: none; display: flex; gap: 6px; padding: 8px 12px 0; background: #232b38; border-bottom: 1px solid #2d3646; }
-  .csub-btn { background: #1d232e; color: #aeb8c4; border: 1px solid #2d3646; border-bottom: 0; border-radius: 8px 8px 0 0; padding: 7px 13px; font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .claude-subtabs { flex: none; display: flex; gap: 6px; padding: 8px 12px; background: #232b38; border-bottom: 1px solid #2d3646; }
+  .csub-btn { background: #1a2029; color: #aeb8c4; border: 1px solid #2d3646; border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
   .csub-btn:hover { color: #e8ebef; }
-  .csub-btn.active { color: #ff7a59; border-color: #3a4557; }
+  .csub-btn.active { color: #ff7a59; background: #26303f; border-color: #3a4557; }
   .csub-badge { display: none; background: #d92d20; color: #fff; border-radius: 999px; font-size: 11px; font-weight: 800; padding: 0 6px; min-width: 18px; text-align: center; }
   .csub-badge.show { display: inline-block; }
   .cpane { display: none; flex: 1; min-height: 0; flex-direction: column; }
   .cpane.active { display: flex; }
   #claudeKwList .kw-block { margin-top: 12px; border: 1px solid #2d3646; border-radius: 10px; padding: 10px 12px; background: #141a23; }
   #claudeKwList .empty-note { color: #8b96a5; font-size: 13px; text-align: center; padding: 16px 8px; line-height: 1.6; }
-  .claude-bottom { flex: none; border-top: 1px solid #2d3646; padding: 8px 12px 10px; background: #1a2029; }
-  .claude-bottom .preset-row { margin-top: 0; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; }
-  .claude-bottom .preset-row button { flex: none; white-space: nowrap; }
-  .claude-bottom .preset-custom { flex: none; }
-  .claude-bottom .chat-input-row { margin-top: 4px; }
+  .claude-bottom { flex: none; border-top: 1px solid #2d3646; padding: 10px 12px 12px; background: #1a2029; }
+  .claude-bottom .preset-row { margin-top: 0; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; padding-bottom: 2px; scrollbar-width: none; -ms-overflow-style: none; -webkit-mask-image: linear-gradient(to right, #000 86%, transparent 100%); mask-image: linear-gradient(to right, #000 86%, transparent 100%); }
+  .claude-bottom .preset-row::-webkit-scrollbar { display: none; height: 0; width: 0; }
+  .claude-bottom .preset-row button { flex: none; white-space: nowrap; height: 30px; padding: 0 11px; font-size: 12px; border-radius: 8px; display: inline-flex; align-items: center; }
+  .claude-bottom .preset-custom { flex: none; height: 30px; }
+  .claude-bottom .chat-input-row { margin-top: 8px; gap: 8px; align-items: stretch; }
+  #claudeInput { flex: 1; resize: none; field-sizing: content; min-height: 40px; max-height: 92px; overflow-y: auto; line-height: 1.45; padding: 9px 10px; border-radius: 10px; scrollbar-width: thin; scrollbar-color: #3a4557 transparent; }
+  #claudeInput::-webkit-scrollbar { width: 6px; }
+  #claudeInput::-webkit-scrollbar-thumb { background: #3a4557; border-radius: 3px; }
+  #claudeInput::-webkit-scrollbar-track { background: transparent; }
+  #btnClaudeSend { flex: 1; padding: 0 18px; font-size: 13.5px; border-radius: 10px; white-space: nowrap; }
   @media (max-width: 640px) {
     #claudePanel, #claudePanel.large { inset: 8px; width: auto; height: auto; max-width: none; max-height: none; }
     #chatFab { right: 12px; bottom: 12px; }
@@ -330,9 +341,8 @@
   </div>
   <div class="cpane active" id="cpane-chat">
     <div class="claude-scroll" id="claudeScroll">
-      <div class="muted" id="claudeQueue"></div>
-      <div class="chat-box" id="claudeChat"><div class="empty">Chưa có cuộc trò chuyện nào — gõ prompt bên dưới hoặc bấm 1 nút xin từ khoá ở trên.</div></div>
-      <div class="muted" style="margin-top:8px">Prompt được xếp vào HÀNG ĐỢI trên server demo — extension xử lý lần lượt từng prompt. Lịch sử chat lưu bền trong <code>state/muse-bridge.json</code>: tắt máy mở lại vẫn còn, chỉ mất khi bấm <b>Xóa lịch sử chat</b> ở tab 🧰 Công cụ.</div>
+      <div id="claudeQueue" style="display:none"></div>
+      <div class="chat-box" id="claudeChat"><div class="empty">Chưa có cuộc trò chuyện nào.<br>Gõ prompt bên dưới hoặc bấm 1 nút xin từ khoá ở phía dưới.</div></div>
     </div>
     <div class="claude-bottom">
       <div class="preset-row">
@@ -343,7 +353,7 @@
         <span id="claudeCustomPresets" style="display:contents"></span>
       </div>
       <div class="chat-input-row">
-        <textarea id="claudeInput" rows="2" placeholder="Chat trực tiếp với Muse.ai… (VD: Find 30 pet supply keywords for Shopee Singapore) — Enter để gửi, Shift+Enter để xuống dòng"></textarea>
+        <textarea id="claudeInput" rows="1" placeholder="Chat với Muse.ai… (Enter để gửi, Shift+Enter để xuống dòng)"></textarea>
         <div class="col">
           <button class="btn-run" id="btnClaudeSend" type="button">Gửi</button>
         </div>
@@ -1506,8 +1516,9 @@ function renderBridge(st) {
   else if (st.museTabOpen) parts.push('<span class="muted">Chưa xác định được trạng thái đăng nhập</span>');
   $('claudeStatus').innerHTML = parts.join(' · ');
   $('claudeSetup').style.display = st.extensionConnected ? 'none' : 'block';
-  $('claudeQueue').textContent = 'Hàng đợi: ' + (st.queueLength || 0) + ' prompt đang chờ · ' +
-    (st.runningCount || 0) + ' đang chạy — extension xử lý lần lượt từng prompt một.';
+  var qWait = st.queueLength || 0, qRun = st.runningCount || 0;
+  $('claudeQueue').textContent = 'Hàng đợi: ' + qWait + ' đang chờ · ' + qRun + ' đang chạy';
+  $('claudeQueue').style.display = (qWait + qRun > 0) ? '' : 'none';
   renderClaudeConnect(st);
   renderChatFab(st);
   renderTemplates(st.templates || []);
@@ -1528,7 +1539,7 @@ function renderBridge(st) {
 function renderClaudeChat(st, hist) {
   var box = $('claudeChat');
   if (!hist.length) {
-    box.innerHTML = '<div class="empty">Chưa có cuộc trò chuyện nào — gõ prompt bên dưới hoặc bấm 1 nút xin từ khoá ở trên.</div>';
+    box.innerHTML = '<div class="empty">Chưa có cuộc trò chuyện nào.<br>Gõ prompt bên dưới hoặc bấm 1 nút xin từ khoá ở phía dưới.</div>';
     return;
   }
   box.innerHTML = hist.map(function (h) {
