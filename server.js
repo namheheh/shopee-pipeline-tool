@@ -1588,26 +1588,49 @@ function buildDeepdivePrompt(seed, n) {
 //  - Thứ tự tìm: thư mục con "muse2api/" trong thư mục demo -> thư mục
 //    ngang cấp "../muse2api/" -> đường dẫn người dùng đặt trong config
 //    muse2apiDir (ô ⚙ Cài đặt nâng cao).
-//  - Nhận diện: có Muse2API_Studio.exe -> bản "portable" (chạy thẳng exe);
-//    có windows_standalone.py + .venv\Scripts\python.exe -> bản "source"
+//  - Nhận diện: có Muse2API_Studio.exe -> bản "portable" (chạy exe đó
+//    với args ["--service"] — xem bullet ngay dưới); có
+//    windows_standalone.py + .venv\Scripts\python.exe -> bản "source"
 //    (chạy python đó với args ["windows_standalone.py", "run"], cwd là thư
 //    mục Muse2API — đúng cách 02_CHAY_MUSE2API.bat của nó chạy); có
 //    windows_standalone.py nhưng THIẾU .venv -> "notinstalled" (chưa chạy
 //    01_CAI_DAT.bat).
+//  - BẢN PORTABLE PHẢI CHẠY BẰNG "--service" (sửa bản 2026.12.10-9 —
+//    nguyên nhân gốc khiến Muse2API không bao giờ mở cổng khi demo tự
+//    chạy ở các bản trước): EXE portable là dispatcher theo argv (đối
+//    chiếu portable_entry.py của Muse2API): KHÔNG tham số / "--gui" chỉ
+//    mở giao diện Studio, dịch vụ API KHÔNG chạy — phải có người bấm nút
+//    "Chạy dịch vụ" trong cửa sổ Studio. Tham số "--service" chạy thẳng
+//    desktop_service (uvicorn app:app tại 127.0.0.1:MUSE2API_PORT, ghi
+//    log vào data/desktop_service.log của Muse2API) — KHÔNG giao diện,
+//    KHÔNG cần bấm nút. Bản source không dính lỗi này vì
+//    windows_standalone.py run vốn đã là server trực tiếp.
 //  - Spawn: detached + windowsHide, stdout/stderr nối vào state/muse2api.log.
 //    TUYỆT ĐỐI không ghi key ra log. Demo KHÔNG kill Muse2API khi demo
 //    tắt — nó là dịch vụ ngầm độc lập (detached + unref).
 //  - Key: demo tự sinh 1 key ngẫu nhiên "m2a_" + 48 ký tự hex, lưu trong
 //    config.local.json (muse2apiKeyManaged=true) và truyền qua env
-//    MUSE2API_KEY khi spawn — Muse2API dùng đúng key đó (config.py của nó
-//    lấy api_key từ env MUSE2API_KEY). Người dùng đặt key thủ công ở Cài
-//    đặt nâng cao -> muse2apiKeyManaged=false, demo tôn trọng key đó.
+//    MUSE2API_KEY khi spawn. Người dùng đặt key thủ công ở Cài đặt nâng
+//    cao -> muse2apiKeyManaged=false, demo tôn trọng key đó.
+//  - ĐỒNG BỘ KEY QUA .env (bản 2026.12.10-9): env truyền lúc spawn CHƯA
+//    đủ — portable_entry.py của Muse2API chạy
+//    os.environ.update(local_environment(ROOT)), mà local_environment
+//    đọc file .env CẠNH EXE và GHI ĐÈ env cùng tên, nên key HIỆU LỰC
+//    của Muse2API là key trong .env của nó (nếu .env có MUSE2API_KEY).
+//    Trước mỗi lần spawn managed (và trong ensure), demo gọi
+//    syncMuse2apiEnvKey(): .env đã có key -> demo NHẬN key đó làm key
+//    dùng chung (không ghi đè); .env chưa có key -> demo GHI key của
+//    mình vào .env. Nhờ vậy dịch vụ do demo spawn (--service) và dịch vụ
+//    do người dùng bấm "Chạy dịch vụ" trong Studio dùng CHUNG một key —
+//    demo gọi API không bị 401.
 //  - Việc quản tiến trình chỉ có ý nghĩa trên Windows (máy người dùng);
 //    nền khác -> trạng thái "unsupported", không spawn, không crash.
-//    Biến môi trường MUSE2API_LAUNCH_OVERRIDE là MÓC TEST: khi được đặt,
-//    lệnh spawn dùng giá trị này (dạng "lệnh arg1 arg2...", tách theo
-//    khoảng trắng — đường dẫn không chứa dấu cách) thay cho lệnh thật,
-//    và việc quản tiến trình được phép chạy cả ngoài Windows.
+//    Các biến môi trường MUSE2API_LAUNCH_OVERRIDE (thay lệnh spawn bằng
+//    lệnh mock) và MUSE2API_TEST_FORCE_SUPPORTED=1 (cho phép quản tiến
+//    trình ngoài Windows) là MÓC TEST: khi được đặt, lệnh spawn dùng giá
+//    trị override (dạng "lệnh arg1 arg2...", tách theo khoảng trắng —
+//    đường dẫn không chứa dấu cách) thay cho lệnh thật, và việc quản
+//    tiến trình được phép chạy cả ngoài Windows.
 
 var MUSE2API_LOG_FILE = path.join(STATE_DIR, 'muse2api.log');
 var m2aProc = {
@@ -1913,21 +1936,103 @@ function startMuse2apiInstall(reason) {
   return { ok: true, installing: true, message: 'Đang tự tải Muse2API…' };
 }
 
-// Quản tiến trình chỉ chạy trên Windows; móc test override thì cho phép
-// ở mọi nền (để test trên Linux bằng mock).
+// Quản tiến trình chỉ chạy trên Windows; các móc test
+// (MUSE2API_LAUNCH_OVERRIDE, MUSE2API_TEST_FORCE_SUPPORTED=1) thì cho
+// phép ở mọi nền để test trên Linux bằng mock.
 function m2aSupported() {
-  return process.platform === 'win32' || !!String(process.env.MUSE2API_LAUNCH_OVERRIDE || '').trim();
+  return process.platform === 'win32' ||
+    !!String(process.env.MUSE2API_LAUNCH_OVERRIDE || '').trim() ||
+    process.env.MUSE2API_TEST_FORCE_SUPPORTED === '1';
 }
 
-// Spawn Muse2API chạy ngầm bằng key demo đang giữ (env MUSE2API_KEY) và
-// cổng suy từ muse2apiBase (env MUSE2API_PORT). Trả { ok, error?, message? }.
+// Parse nội dung file .env theo đúng cách read_env() của Muse2API
+// (windows_standalone.py): bỏ dòng trống và dòng chú thích (#), tách ở
+// dấu "=" đầu tiên, cắt khoảng trắng ở key và cắt dấu nháy bao quanh
+// value. Trả map { KEY: value }.
+function parseMuse2apiEnv(content) {
+  var out = {};
+  String(content || '').split(/\r?\n/).forEach(function (line) {
+    var s = line.trim();
+    if (!s || s.charAt(0) === '#') return;
+    var eq = s.indexOf('=');
+    if (eq < 0) return;
+    var k = s.slice(0, eq).trim();
+    var v = s.slice(eq + 1).trim().replace(/^["']+|["']+$/g, '');
+    if (k) out[k] = v;
+  });
+  return out;
+}
+
+// Đồng bộ MỘT key dùng chung giữa demo và Muse2API qua file .env nằm
+// trong thư mục Muse2API d (kết quả findMuse2api) — xem bullet "ĐỒNG
+// BỘ KEY QUA .env" ở đầu khối này. Trả key hiệu lực demo nên dùng.
+//  - .env có MUSE2API_KEY khác rỗng: NHẬN key đó (nếu khác key demo
+//    đang giữ thì cập nhật config: muse2apiKey = key đó,
+//    muse2apiKeyManaged = false, lưu atomic) — KHÔNG ghi đè file .env.
+//  - .env chưa có key: GHI key của demo vào .env — tạo file nếu chưa
+//    có; có file rồi thì chỉ thay đúng dòng MUSE2API_KEY (kể cả dòng
+//    rỗng), giữ nguyên mọi dòng khác; kèm dòng MUSE2API_PORT (suy từ
+//    muse2apiBase) nếu .env chưa có. Ghi atomic (file tạm -> rename).
+// Mọi lỗi đọc/ghi đều được nuốt và rơi về key demo đang giữ — đồng bộ
+// là lớp gắn kết, không được làm hỏng luồng spawn/ensure. Key KHÔNG
+// bao giờ bị ghi vào log (chỉ ghi sự kiện, không ghi giá trị).
+function syncMuse2apiEnvKey(d) {
+  var fallback = String(localConfig.muse2apiKey || '').trim();
+  try {
+    if (!d || !d.dir) return fallback;
+    var envPath = path.join(d.dir, '.env');
+    var existed = fs.existsSync(envPath);
+    var raw = existed ? fs.readFileSync(envPath, 'utf8') : '';
+    if (raw.charCodeAt(0) === 0xFEFF) raw = raw.slice(1); // bỏ BOM nếu có (read_env của Muse2API đọc utf-8-sig)
+    var values = parseMuse2apiEnv(raw);
+    var envKey = String(values.MUSE2API_KEY || '').trim();
+    if (envKey) {
+      if (envKey !== String(localConfig.muse2apiKey || '').trim()) {
+        localConfig.muse2apiKey = envKey;
+        localConfig.muse2apiKeyManaged = false;
+        saveConfig();
+        apiProbe.at = 0; // key vừa đổi -> lần /status tới thăm dò lại ngay
+        m2aLog('Đã nhận API key từ file .env của Muse2API làm key dùng chung (không ghi đè key sẵn có của nó).');
+      }
+      return envKey;
+    }
+    // .env chưa có key -> ghi key của demo vào.
+    var key = ensureMuse2apiKey();
+    var lines = existed ? raw.split(/\r?\n/) : [];
+    while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
+    var keyLineDone = false;
+    for (var i = 0; i < lines.length; i++) {
+      if (/^\s*MUSE2API_KEY\s*=/.test(lines[i])) {
+        lines[i] = 'MUSE2API_KEY=' + key;
+        keyLineDone = true;
+      }
+    }
+    if (!keyLineDone) lines.push('MUSE2API_KEY=' + key);
+    if (!('MUSE2API_PORT' in values)) lines.push('MUSE2API_PORT=' + muse2apiPort());
+    var tmp = envPath + '.tmp-demo';
+    fs.writeFileSync(tmp, lines.join('\n') + '\n', 'utf8');
+    fs.renameSync(tmp, envPath);
+    m2aLog('Đã ghi API key của demo vào file .env của Muse2API để hai bên dùng chung một key.');
+    return key;
+  } catch (e) {
+    m2aLog('Đồng bộ key qua .env Muse2API thất bại (' + ((e && e.message) || e) + ') — dùng tạm key demo đang giữ.');
+    return fallback || ensureMuse2apiKey();
+  }
+}
+
+// Spawn Muse2API chạy ngầm: portable chạy bằng chế độ dịch vụ
+// "--service" (không giao diện), source chạy windows_standalone.py run
+// như cũ. Key dùng chung được đồng bộ qua .env của Muse2API TRƯỚC khi
+// spawn (syncMuse2apiEnvKey) rồi vẫn truyền kèm env MUSE2API_KEY +
+// MUSE2API_PORT (cổng suy từ muse2apiBase) như lớp dự phòng. Trả
+// { ok, error?, message? }.
 function spawnMuse2api(reason) {
   if (m2aProc.child) return { ok: true, already: true, message: 'Muse2API do demo quản đang chạy rồi.' };
   var d = findMuse2api();
   if (!d.found) return { ok: false, error: 'notfound', message: 'Chưa thấy thư mục Muse2API.' };
   if (d.kind === 'notinstalled') return { ok: false, error: 'notinstalled', message: 'Thư mục Muse2API chưa cài đặt (thiếu .venv).' };
   if (!m2aSupported()) return { ok: false, error: 'unsupported', message: 'Nền tảng này demo không tự chạy Muse2API được.' };
-  var key = ensureMuse2apiKey();
+  var key = syncMuse2apiEnvKey(d) || ensureMuse2apiKey();
   var port = muse2apiPort();
   var env = {};
   Object.keys(process.env).forEach(function (k) { env[k] = process.env[k]; });
@@ -1941,7 +2046,12 @@ function spawnMuse2api(reason) {
     args = parts.slice(1);
   } else if (d.kind === 'portable') {
     cmd = d.exe;
-    args = [];
+    // "--service" = chạy thẳng dịch vụ API nền của Muse2API
+    // (desktop_service — uvicorn tại 127.0.0.1:MUSE2API_PORT), KHÔNG
+    // mở cửa sổ Studio, KHÔNG cần ai bấm nút "Chạy dịch vụ". Chạy exe
+    // trơn (args rỗng) chỉ mở giao diện Studio và cổng API không bao
+    // giờ mở — chính là lỗi gốc đã sửa ở bản 2026.12.10-9.
+    args = ['--service'];
   } else {
     cmd = d.python;
     args = ['windows_standalone.py', 'run'];
@@ -1974,7 +2084,7 @@ function spawnMuse2api(reason) {
   m2aProc.lastAttemptAt = Date.now();
   m2aProc.spawnError = '';
   // Log sự kiện spawn — chỉ loại/cổng/lý do, TUYỆT ĐỐI không log key/env.
-  m2aLog('Đã spawn Muse2API (' + (override ? 'override' : d.kind) + ', pid ' + (child.pid || '?') + ', cổng ' + port + ', lý do: ' + reason + ').');
+  m2aLog('Đã spawn Muse2API (' + (override ? 'override' : d.kind) + ', pid ' + (child.pid || '?') + ', cổng ' + port + (override ? '' : (args.length ? ', tham số: ' + args.join(' ') : '')) + ', lý do: ' + reason + ').');
   child.on('error', function (err) {
     m2aLog('Muse2API (managed) lỗi tiến trình: ' + ((err && err.message) || err));
     if (m2aProc.child === child) { m2aProc.child = null; m2aProc.pid = null; }
@@ -1995,8 +2105,9 @@ var m2aEnsureBusy = false;
 // Đảm bảo Muse2API đang chạy: đã có bản do demo quản -> thôi; đã có
 // Muse2API nào đó trả lời /healthz ở địa chỉ cấu hình -> KHÔNG spawn
 // trùng (kể cả bản chạy bên ngoài / bản managed còn sót từ lần demo trước);
-// chưa có gì -> spawn mới. Dùng lúc server demo khởi động + endpoint
-// /api/muse2api/ensure.
+// chưa có gì -> spawn mới. Trước khi thăm dò/spawn đều đồng bộ key dùng
+// chung qua .env của Muse2API (syncMuse2apiEnvKey). Dùng lúc server
+// demo khởi động + endpoint /api/muse2api/ensure.
 async function muse2apiEnsureRunning(reason) {
   if (m2aProc.child) return { ok: true, message: 'Muse2API do demo quản đang chạy.' };
   if (m2aEnsureBusy) return { ok: true, message: 'Đang khởi động Muse2API…' };
@@ -2018,6 +2129,11 @@ async function muse2apiEnsureRunning(reason) {
   }
   if (d.kind === 'notinstalled') return { ok: false, error: 'notinstalled', message: 'Đã thấy thư mục Muse2API nhưng chưa cài đặt — mở thư mục đó và chạy 01_CAI_DAT.bat 1 lần trước.' };
   if (!m2aSupported()) return { ok: false, error: 'unsupported', message: 'Máy này không phải Windows — demo không tự chạy Muse2API được; hãy tự mở Muse2API như trước.' };
+  // Đồng bộ key dùng chung qua .env của Muse2API TRƯỚC khi thăm dò:
+  // nếu .env của nó đã có key (kể cả khi dịch vụ đang chạy sẵn bên
+  // ngoài do người dùng tự mở/bấm "Chạy dịch vụ" trong Studio), demo
+  // nhận key đó để các lần gọi /v1/models + chat sau đây không bị 401.
+  syncMuse2apiEnvKey(d);
   m2aEnsureBusy = true;
   try {
     var base = normalizeMuse2apiBase(localConfig.muse2apiBase);
@@ -2222,7 +2338,7 @@ async function probeMuse2api(base, key) {
     // chạy BÊN NGOÀI với key khác (bản do demo spawn luôn dùng đúng key
     // demo truyền qua env).
     if (localConfig.muse2apiKeyManaged && key === String(localConfig.muse2apiKey || '').trim()) {
-      return { state: 'badkey', message: 'Muse2API đang chạy ở ' + base + ' TỪ CHỐI key của demo (HTTP 401' + (m.message ? ': ' + m.message : '') + ') — đang có Muse2API chạy BÊN NGOÀI với key khác. Hãy tắt Muse2API bên ngoài đó để demo tự chạy bản của nó, hoặc dán đúng key của bản đang chạy ở ⚙ Cài đặt nâng cao.' };
+      return { state: 'badkey', message: 'Muse2API đang chạy ở ' + base + ' TỪ CHỐI key của demo (HTTP 401' + (m.message ? ': ' + m.message : '') + ') — bản đang chạy đó có key khác và KHÔNG dùng chung file .env với bản demo quản (thường là Muse2API mở từ một thư mục khác hẳn). Hãy tắt bản đó để demo tự chạy bản của nó, hoặc dán đúng key của bản đang chạy ở ⚙ Cài đặt nâng cao.' };
     }
     return { state: 'badkey', message: 'Muse2API từ chối API key (HTTP 401' + (m.message ? ': ' + m.message : '') + '). Key sai hoặc đã bị đổi — kiểm tra lại key ở ⚙ Cài đặt nâng cao (tab 🧰 Công cụ).' };
   }

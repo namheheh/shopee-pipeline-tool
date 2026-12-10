@@ -116,6 +116,21 @@ Popup **🤖 Chat Muse** cho bạn "xin từ khoá" theo ngành từ Muse rồi
 > Releases của dự án Muse2API, tự giải nén và tự đặt vào đúng chỗ** rồi
 > mới tự chạy ngầm như trên. Bạn **không phải tự tải, tự giải nén hay đặt
 > thư mục nữa** — mở demo lên là demo tự lo hết.
+>
+> **Từ bản 2026.12.10-9 — chạy đúng CHẾ ĐỘ DỊCH VỤ + key dùng chung qua
+> `.env`:** các bản trước demo mở file `Muse2API_Studio.exe` trơn — cách
+> đó chỉ bật **giao diện Studio**, dịch vụ API **không chạy** (phải có
+> người bấm nút **"Chạy dịch vụ"** trong cửa sổ Studio thì cổng API mới
+> mở — đây là lý do chatbot mãi "đang khởi động" ở các bản trước). Từ
+> bản này demo chạy bản portable bằng tham số **`--service`**: dịch vụ
+> API chạy **nền, không cửa sổ**, không cần bấm nút nào. Đồng thời demo
+> và Muse2API nay **dùng chung một API key qua file `.env`** nằm trong
+> thư mục Muse2API: `.env` đã có key thì demo **nhận key đó**, chưa có
+> thì demo **ghi key của nó vào** — nên kể cả khi bạn tự mở Studio và
+> bấm "Chạy dịch vụ" ở đó, demo vẫn gọi API bằng đúng key đó, không bị
+> lỗi 401. **Cửa sổ Studio từ nay chỉ còn cần khi bạn muốn tự xem/tự
+> thao tác trong Muse2API** — việc đăng nhập tài khoản Muse vẫn làm
+> ở **trang quản trị** như mục dưới.
 
 ### Thiết lập Muse2API (làm 1 lần)
 
@@ -125,9 +140,12 @@ Popup **🤖 Chat Muse** cho bạn "xin từ khoá" theo ngành từ Muse rồi
      tab **🧰 Công cụ**: dòng trạng thái hiện "⬇ Đang tự tải Muse2API… %"
      kèm thanh tiến độ, rồi "📦 Đang giải nén…"), tự cài vào thư mục con
      **`muse2api/`** ngay trong thư mục demo.
-   - Sau đó demo **tự khởi động Muse2API chạy ngầm** (nếu chưa có bản nào
-     đang chạy) và **tự sinh API key** truyền cho nó. Bạn không cần tải app,
-     không cần mở app Muse2API, không cần lấy key ở đâu cả. Dòng trạng thái
+   - Sau đó demo **tự khởi động Muse2API chạy ngầm ở chế độ dịch vụ**
+     (nếu chưa có bản nào đang chạy — bản portable được chạy bằng tham số
+     `--service` nên **không hiện cửa sổ Studio**) và **tự lo API key**:
+     key được đồng bộ qua file `.env` trong thư mục Muse2API để demo và
+     Muse2API luôn dùng **chung một key**. Bạn không cần tải app, không
+     cần mở app Muse2API, không cần lấy key ở đâu cả. Dòng trạng thái
      sẽ báo "✔ Muse2API đang chạy ngầm — đã kết nối, sẵn sàng chat". Có nút
      **▶ Khởi động Muse2API** (khi nó đang dừng) và **↻ Khởi động lại** (chỉ
      áp dụng cho bản do demo tự quản).
@@ -140,7 +158,9 @@ Popup **🤖 Chat Muse** cho bạn "xin từ khoá" theo ngành từ Muse rồi
      mục demo (hoặc ngang cấp với thư mục demo) — demo thấy có bản hợp lệ
      thì **không tải gì thêm**. Để ở chỗ khác nữa thì mở tab 🧰 Công cụ →
      **⚙ Cài đặt nâng cao** → điền ô **Thư mục Muse2API** rồi bấm Lưu.
-     Bản **portable**: trong thư mục phải có `Muse2API_Studio.exe`. Bản
+     Bản **portable**: trong thư mục phải có `Muse2API_Studio.exe`
+     (demo chạy file này bằng tham số `--service` — chế độ dịch vụ nền,
+     không mở cửa sổ Studio). Bản
      **mã nguồn**: phải có `windows_standalone.py` và **đã chạy
      `01_CAI_DAT.bat` 1 lần** trong thư mục đó (để có thư mục `.venv`) —
      chưa chạy thì trạng thái sẽ báo "chưa cài đặt".
@@ -158,11 +178,16 @@ hẳn Muse2API, tắt tiến trình của nó trong Task Manager như một app 
 thường. Nhật ký khởi động của nó nằm ở `state/muse2api.log` trong thư mục
 demo.
 
-Nếu đang có **một bản Muse2API khác do bạn tự mở** với key khác, demo sẽ
-báo trạng thái **"key khác" (key-mismatch)** — hãy tắt bản bên ngoài đó đi
-để demo tự quản bản của nó, hoặc dán đúng key của bản đang chạy vào mục
-**⚙ Cài đặt nâng cao** (dán key thủ công sẽ tắt chế độ key tự quản của
-demo).
+Từ bản 2026.12.10-9, demo và Muse2API **dùng chung key qua file `.env`**
+trong thư mục Muse2API (demo tự đồng bộ trước mỗi lần chạy/thăm dò),
+nên bản Muse2API bạn tự mở **từ chính thư mục đó** — kể cả khi bạn tự
+bấm "Chạy dịch vụ" trong cửa sổ Studio — sẽ **không** còn gây lỗi key
+nữa: demo tự nhận đúng key trong `.env` để gọi. Trạng thái **"key khác"
+(key-mismatch)** từ nay chỉ còn xảy ra khi bản Muse2API đang chạy là
+bản ở **một thư mục khác hẳn** (không dùng chung file `.env` với bản
+demo quản) — khi đó hãy tắt bản bên ngoài đó đi để demo tự quản bản của
+nó, hoặc dán đúng key của bản đang chạy vào mục **⚙ Cài đặt nâng cao**
+(dán key thủ công sẽ tắt chế độ key tự quản của demo).
 
 Mục **⚙ Cài đặt nâng cao** (trong khối Muse2API ở tab 🧰 Công cụ, mặc định
 thu gọn) chỉ cần khi: đổi **địa chỉ/cổng** Muse2API, dùng **key thủ công**,
@@ -296,7 +321,7 @@ trong khung chat ghi rõ **lỗi gì + nên làm gì**:
 | Loại lỗi | Nghĩa | Bạn nên làm |
 |---|---|---|
 | `unreachable` | Không gọi được Muse2API (chưa chạy / sai địa chỉ / sai cổng) | Xem dòng trạng thái ở tab 🧰 Công cụ: chưa có Muse2API thì demo tự tải & cài (thất bại thì bấm **↻ Tải lại Muse2API**); đang dừng thì bấm **▶ Khởi động Muse2API** |
-| `badkey` | Muse2API từ chối API key (HTTP 401) | Thường là đang có Muse2API chạy BÊN NGOÀI với key khác — tắt bản bên ngoài để demo tự quản; nếu bạn dùng key thủ công, kiểm tra lại key ở ⚙ Cài đặt nâng cao (tab 🧰 Công cụ) |
+| `badkey` | Muse2API từ chối API key (HTTP 401) | Từ bản 2026.12.10-9 demo đã tự đồng bộ key qua file `.env` của Muse2API nên lỗi này hiếm gặp; thường là đang có Muse2API chạy từ MỘT THƯ MỤC KHÁC với key khác — tắt bản đó để demo tự quản; nếu bạn dùng key thủ công, kiểm tra lại key ở ⚙ Cài đặt nâng cao (tab 🧰 Công cụ) |
 | `noaccount` | Muse2API chưa có tài khoản Muse khả dụng (nó báo "没有可用账号") | Bấm nút **🌐 Mở trang quản trị Muse2API** (tab 🧰 Công cụ, hoặc link ngay trong bong bóng lỗi) và **đăng nhập / import cookie tài khoản Muse** 1 lần |
 | `timeout` | Quá 300 giây Muse2API chưa trả lời xong | Muse2API có thể đang bận — thử gửi lại sau; cần thì tăng `MUSE2API_TIMEOUT_MS` |
 | `unknown` | Lỗi khác — bong bóng lỗi hiện **nguyên thông điệp + mã HTTP** của Muse2API | Đọc nguyên thông điệp đó; kiểm tra Muse2API còn chạy khỏe không rồi gửi lại |
