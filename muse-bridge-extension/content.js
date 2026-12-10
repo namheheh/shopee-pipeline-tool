@@ -119,6 +119,57 @@
     return !!btn;
   }
 
+  // ----------------- Nhận diện ĐÃ ĐĂNG NHẬP (cho heartbeat) -----------------
+  // Phòng thủ NHIỀU LỚP — kết hợp các dấu hiệu độc lập, xét theo thứ tự:
+  //   1) URL thuộc trang đăng nhập/auth -> false (đang đứng ở trang login).
+  //   2) Có ô nhập chat (composer) đang hiển thị -> true (muse.ai chỉ mở
+  //      khung chat cho tài khoản đã đăng nhập).
+  //   3) Có menu avatar / tài khoản người dùng đang hiển thị -> true.
+  //   4) Có nút/đường dẫn "Log in" / "Sign in" / "Đăng nhập" nổi bật mà
+  //      KHÔNG có composer -> false.
+  //   5) Không dấu hiệu nào đủ mạnh -> null (CHƯA KẾT LUẬN ĐƯỢC) — tuyệt
+  //      đối không đoán mò thành true/false; UI phía demo khi gặp null chỉ
+  //      dám nói "có vẻ đã sẵn sàng", không khẳng định đã kết nối.
+  var AVATAR_SELECTORS = [
+    'button[data-testid*="user-menu" i]',
+    'button[data-testid*="account-menu" i]',
+    'button[data-testid*="profile" i]',
+    '[data-testid*="avatar" i]',
+    'button[aria-label*="Account" i]',
+    'button[aria-label*="account settings" i]',
+    'button[aria-label*="Profile" i]',
+    'img[alt*="avatar" i]',
+    '[class*="avatar" i] img'
+  ];
+  var LOGIN_CTA_SELECTORS = [
+    'a[href*="/login" i]',
+    'button[data-testid*="login" i]',
+    'a[data-testid*="login" i]',
+    'a[href*="login" i]'
+  ];
+  var LOGIN_CTA_TEXT = /^(log\s?in|sign\s?in|sign\s?up|đăng nhập)$/i;
+
+  function findLoginCta() {
+    var bySel = firstVisible(LOGIN_CTA_SELECTORS);
+    if (bySel) return bySel;
+    var els = document.querySelectorAll('a, button');
+    for (var i = 0; i < els.length; i++) {
+      var t = String(els[i].innerText || els[i].textContent || '').trim();
+      if (t && LOGIN_CTA_TEXT.test(t) && isVisible(els[i])) return els[i];
+    }
+    return null;
+  }
+
+  function detectLoggedIn() {
+    try {
+      if (/\/login|\/auth|accounts\./i.test(location.href)) return false;
+      if (findComposer()) return true;
+      if (firstVisible(AVATAR_SELECTORS)) return true;
+      if (findLoginCta()) return false;
+      return null;
+    } catch (e) { return null; }
+  }
+
   // ------------------------- Gõ text vào composer -------------------------
   function setComposerText(el, text) {
     el.focus();
@@ -345,7 +396,7 @@
       chrome.runtime.sendMessage({
         type: 'muse-bridge-tab-status',
         museTabOpen: true,
-        loggedIn: findComposer() ? true : (looksLikeLogin() ? false : null),
+        loggedIn: detectLoggedIn(),
         busy: busy
       });
     } catch (e) {}
@@ -356,7 +407,7 @@
     try {
       await bridgeFetch('/api/muse-bridge/heartbeat', 'POST', {
         museTabOpen: true,
-        loggedIn: findComposer() ? true : (looksLikeLogin() ? false : null)
+        loggedIn: detectLoggedIn()
       });
     } catch (e) { /* server demo chưa chạy — heartbeat sau sẽ thử lại */ }
   }

@@ -87,15 +87,10 @@
   .pbar .pfill { height: 100%; background: #2673dd; border-radius: 4px; transition: width .4s ease; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
   .chip { background: #232b38; border: 1px solid #2d3646; border-radius: 20px; padding: 2px 10px; font-size: 12.5px; color: #cfd6df; }
-  /* Panel Từ khóa đang hot — nằm ngay dưới ô từ khóa của mỗi luồng */
-  .hot-panel { margin-top: 10px; border: 1px solid #2d3646; border-radius: 10px; padding: 12px; background: #141a23; }
-  .hot-head { font-size: 13.5px; font-weight: 700; margin-bottom: 8px; line-height: 1.5; }
-  .hot-chips { gap: 7px; margin-top: 0; }
+  /* Chip từ khóa có ô tick (dùng cho khối kết quả đào sâu của Chat Bot) */
   label.hot-chip { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 4px 11px 4px 8px; font-weight: 400; margin: 0; }
   .hot-chip input { width: auto; margin: 0; padding: 0; accent-color: #ee4d2d; }
   .hot-chip .rk { color: #8b96a5; font-size: 11.5px; font-weight: 700; }
-  .hot-ctrls { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 11px; align-items: center; }
-  .hot-msg { font-size: 13px; line-height: 1.55; margin-top: 8px; min-height: 18px; }
   .log-more { margin-top: 6px; }
   .log-more button { background: #232b38; color: #9aa5b3; border: 1px solid #2d3646; padding: 3px 12px; font-size: 12px; border-radius: 20px; font-weight: 600; cursor: pointer; }
   .log-more button:hover { color: #e8ebef; border-color: #3a4557; }
@@ -113,6 +108,11 @@
   #globalAlerts .ga-line { background: #33270e; border: 1px solid #8a6a1f; color: #f3d9a4; border-radius: 8px; padding: 8px 13px; font-size: 13.5px; line-height: 1.5; margin-bottom: 6px; cursor: pointer; }
   #globalAlerts .ga-line:hover { border-color: #f0a020; }
   .ck-result { font-size: 13px; line-height: 1.55; margin-top: 7px; min-height: 18px; }
+  /* Mục thu gọn "Cài đặt nâng cao" (khối Cập nhật GitHub) */
+  .adv-settings { border: 1px solid #2d3646; border-radius: 10px; background: #141a23; margin-top: 14px; }
+  .adv-settings > summary { cursor: pointer; padding: 9px 12px; font-size: 13px; font-weight: 700; color: #cfd6df; list-style: none; }
+  .adv-settings > summary::-webkit-details-marker { display: none; }
+  .adv-settings .adv-body { padding: 0 12px 12px; }
   /* Tab Chat Bot Muse — khung chat lái phiên muse.ai qua extension */
   .chat-box { display: flex; flex-direction: column; gap: 9px; max-height: 520px; overflow: auto; border: 1px solid #2a3242; border-radius: 10px; padding: 14px; background: #141a23; margin-top: 12px; }
   .chat-box .empty { color: #8b96a5; font-size: 13px; text-align: center; padding: 12px 0; }
@@ -144,6 +144,54 @@
   .dd-group-head .gname { font-weight: 700; color: #cfd6df; }
   .mini-link { background: none; border: 0; color: #6aa5ec; cursor: pointer; font-size: 12px; padding: 1px 3px; font-weight: 600; }
   .mini-link:hover { color: #ff7a59; }
+  /* Nút "Kết nối Muse" một chạm (trong header popup chat) */
+  .btn-connect { font-size: 13.5px; font-weight: 700; padding: 8px 14px; border-radius: 8px; border: 1.5px solid #2673dd; background: #2673dd; color: #fff; cursor: pointer; white-space: nowrap; }
+  .btn-connect:hover { background: #1f63c4; }
+  .btn-connect:disabled { cursor: default; opacity: .9; }
+  .btn-connect.st-waiting { background: #8a6a1f; border-color: #8a6a1f; animation: pulse 1.4s infinite; }
+  .btn-connect.st-maybe { background: #232b38; border-color: #8a6a1f; color: #f3d9a4; }
+  .btn-connect.st-connected { background: #1e9e62; border-color: #1e9e62; color: #fff; animation: none; }
+  #claudeSetup.flash { outline: 2px solid #f0a020; outline-offset: 2px; }
+  /* Popup mini chat Muse — nổi góc dưới-phải (thay cho tab toàn trang cũ) */
+  #chatFab { position: fixed; right: 18px; bottom: 18px; z-index: 200; display: inline-flex; align-items: center; gap: 8px; background: #2673dd; color: #fff; border: 0; border-radius: 999px; padding: 12px 18px; font-size: 14.5px; font-weight: 700; cursor: pointer; box-shadow: 0 6px 22px rgba(0,0,0,.45); }
+  #chatFab:hover { background: #1f63c4; }
+  #chatFab .fab-dot { width: 10px; height: 10px; border-radius: 50%; background: #8b96a5; flex: none; }
+  #chatFab .fab-dot.on { background: #2ee06f; }
+  #chatFab .fab-dot.off { background: #ff5147; }
+  #chatFab .fab-badge { display: none; background: #ee4d2d; color: #fff; border-radius: 999px; font-size: 11.5px; font-weight: 800; padding: 1px 7px; }
+  #chatFab .fab-badge.show { display: inline-block; }
+  #claudePanel { position: fixed; right: 18px; bottom: 76px; z-index: 201; width: 400px; max-width: 94vw; height: 600px; max-height: 82vh; display: none; flex-direction: column; background: #1d232e; border: 1px solid #3a4557; border-radius: 14px; box-shadow: 0 14px 44px rgba(0,0,0,.55); overflow: hidden; }
+  #claudePanel.open { display: flex; }
+  #claudePanel.large { width: 720px; max-width: 94vw; height: 88vh; max-height: 88vh; }
+  .claude-panel-head { flex: none; padding: 10px 12px; border-bottom: 1px solid #2d3646; background: #232b38; }
+  .claude-panel-title { display: flex; align-items: center; gap: 8px; }
+  .claude-panel-title .t { font-size: 14.5px; font-weight: 700; color: #e8ebef; flex: 1; }
+  .claude-icon-btn { background: #1d232e; border: 1px solid #3a4557; color: #cfd6df; border-radius: 7px; padding: 5px 9px; font-size: 13px; cursor: pointer; flex: none; }
+  .claude-icon-btn:hover { color: #fff; border-color: #ee4d2d; }
+  #claudePanel .keyinfo { font-size: 12px; margin-top: 6px; }
+  #claudeConnectHint { font-size: 12px; color: #9aa5b3; margin-top: 6px; line-height: 1.5; }
+  .claude-scroll { flex: 1; overflow-y: auto; padding: 10px 12px; min-height: 0; }
+  .claude-scroll .chat-box { max-height: none; margin-top: 8px; }
+  /* Thanh tab con trong popup chat: 💬 Chat | 🔑 Từ khóa | 🧰 Công cụ */
+  .claude-subtabs { flex: none; display: flex; gap: 6px; padding: 8px 12px 0; background: #232b38; border-bottom: 1px solid #2d3646; }
+  .csub-btn { background: #1d232e; color: #aeb8c4; border: 1px solid #2d3646; border-bottom: 0; border-radius: 8px 8px 0 0; padding: 7px 13px; font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .csub-btn:hover { color: #e8ebef; }
+  .csub-btn.active { color: #ff7a59; border-color: #3a4557; }
+  .csub-badge { display: none; background: #d92d20; color: #fff; border-radius: 999px; font-size: 11px; font-weight: 800; padding: 0 6px; min-width: 18px; text-align: center; }
+  .csub-badge.show { display: inline-block; }
+  .cpane { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  .cpane.active { display: flex; }
+  #claudeKwList .kw-block { margin-top: 12px; border: 1px solid #2d3646; border-radius: 10px; padding: 10px 12px; background: #141a23; }
+  #claudeKwList .empty-note { color: #8b96a5; font-size: 13px; text-align: center; padding: 16px 8px; line-height: 1.6; }
+  .claude-bottom { flex: none; border-top: 1px solid #2d3646; padding: 8px 12px 10px; background: #1a2029; }
+  .claude-bottom .preset-row { margin-top: 0; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; }
+  .claude-bottom .preset-row button { flex: none; white-space: nowrap; }
+  .claude-bottom .preset-custom { flex: none; }
+  .claude-bottom .chat-input-row { margin-top: 4px; }
+  @media (max-width: 640px) {
+    #claudePanel, #claudePanel.large { inset: 8px; width: auto; height: auto; max-width: none; max-height: none; }
+    #chatFab { right: 12px; bottom: 12px; }
+  }
   /* Thanh tab: mỗi luồng 1 trang riêng */
   .tabbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: stretch; border-bottom: 2px solid #2d3646; padding-bottom: 0; margin-bottom: 16px; }
   .tab-btn { background: #1d232e; color: #aeb8c4; border: 1px solid #2d3646; border-bottom: 0; border-radius: 9px 9px 0 0; padding: 9px 16px; font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; }
@@ -196,7 +244,6 @@
     <div id="globalAlerts"></div>
     <div class="tabbar" id="tabbar">
       <button type="button" class="tab-btn" id="tabConfig">🔑 Kết nối API</button>
-      <button type="button" class="tab-btn" id="tabClaude">🤖 Chat Bot Muse</button>
       <span id="threadTabs" style="display:contents"></span>
       <button type="button" class="tab-btn tab-add" id="btnAddThread">＋ Thêm luồng</button>
     </div>
@@ -235,22 +282,7 @@
 
       <div class="card">
         <h2>🔄 Cập nhật tự động qua GitHub</h2>
-        <p class="hint">Phiên bản hiện tại của demo trên máy này: <b id="appVersion">…</b>.
-          Bản mới được phát hành trên GitHub dưới dạng <b>Release</b> (tag là số phiên bản, đính kèm file
-          <code>shopee-pipeline-demo.zip</code>). Cập nhật chỉ thay <b>file code</b> —
-          <code>config.local.json</code> và thư mục <code>state/</code> (key, cookie, dữ liệu chạy) <b>không bao giờ bị đụng vào</b>;
-          code cũ được sao lưu vào thư mục <code>backup/</code> (giữ 3 bản gần nhất) và bản mới lỗi cú pháp sẽ tự khôi phục bản cũ.
-          Sau khi cập nhật xong phải <b>tắt server rồi mở lại</b> mới chạy code mới.</p>
-        <div>
-          <label>Repo GitHub (dạng owner/tên-repo)</label>
-          <input id="ghRepo" type="text" value="namheheh/shopee-pipeline-tool" placeholder="vd: ten-ban/shopee-pipeline-demo" autocomplete="off">
-          <div class="muted" style="margin-top:5px">Repo của dự án — đã cài sẵn, không cần sửa. Chỉ đổi khi được hướng dẫn dùng repo khác.</div>
-        </div>
-        <div style="margin-top:10px">
-          <label>GitHub Token — chỉ cần khi repo để Private (token có quyền đọc nội dung repo)</label>
-          <input id="ghToken" type="password" placeholder="github_pat_... hoặc ghp_..." autocomplete="off">
-          <div class="muted" id="ghTokenStatus" style="margin-top:5px">Chưa lưu token trên máy này (repo Public thì không cần token).</div>
-        </div>
+        <p class="hint">Phiên bản hiện tại: <b id="appVersion">…</b> — bấm <b>Kiểm tra cập nhật</b> để xem có bản mới không; cập nhật xong phải <b>tắt server rồi mở lại</b> mới chạy code mới.</p>
         <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-top:12px">
           <input type="checkbox" id="ghAutoCheck" style="width:auto; margin:0"> Tự kiểm tra cập nhật khi mở web
         </label>
@@ -259,73 +291,122 @@
           <button class="btn-run btn-small" id="btnUpdateApply" type="button" style="display:none">⬇ Cập nhật ngay</button>
         </div>
         <div class="keyinfo" id="updateStatus"></div>
-      </div>
-    </div>
-    <!-- ============ TRANG: CHAT BOT CLAUDE (lái phiên muse.ai) ============ -->
-    <div class="tab-page" id="page-claude">
-      <div class="card">
-        <h2>🤖 Chat Bot Muse AI — kết nối trực tiếp phiên Web Muse.ai</h2>
-        <p class="hint">Xin từ khoá theo ngành từ Muse.ai rồi <b>đẩy thẳng sang ô từ khóa của luồng</b> để cào.
-          Cơ chế: demo ở localhost <b>không tự chạm được vào trang muse.ai</b> — cần extension cầu nối
-          <code>muse-bridge-extension</code> chạy trên tab Muse.ai <b>đã đăng nhập của chính bạn</b>: extension nhận prompt
-          từ demo, gõ vào khung chat Muse.ai, chờ trả lời xong rồi gửi kết quả về đây. Đây là cơ chế
-          <b>không chính thống</b> (tự động hoá giao diện web) — đọc kỹ cảnh báo trong HUONG-DAN.md trước khi dùng.</p>
-        <div class="keyinfo" id="claudeStatus">Đang kiểm tra kết nối extension…</div>
-        <div class="warn" id="claudeSetup" style="display:none">
-          <b>Chưa thấy extension kết nối.</b> Làm 2 bước sau:<br>
-          1) Cài extension: mở <code>chrome://extensions</code> → bật <b>Chế độ nhà phát triển (Developer mode)</b> →
-          bấm <b>Load unpacked</b> → chọn thư mục <code>muse-bridge-extension</code> trong thư mục demo này.<br>
-          2) Mở sẵn <b>1 tab https://muse.ai</b> và <b>đăng nhập</b> tài khoản Muse của bạn trong tab đó — giữ tab mở khi chat.
-        </div>
-        <div class="tpl-block">
-          <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-bottom:6px">
-            <input type="checkbox" id="replyFormEnabled" style="width:auto; margin:0"> Form trả lời mặc định — đang <span id="replyFormState">tắt</span>
-          </label>
-          <textarea id="replyFormText" rows="2" placeholder="VD: Trả lời dạng danh sách đánh số, tiếng Anh, không giải thích thêm."></textarea>
-          <div class="muted" style="margin-top:5px">Khi bật, đoạn form này được <b>tự nối vào cuối MỌI prompt gửi đi</b> (gõ tay hay bấm nút mẫu). Lịch sử chat chỉ hiện prompt gốc của bạn cho gọn — Muse.ai vẫn nhận đủ cả phần form. Form được lưu bền trên máy này.</div>
-          <div class="muted" id="replyFormMsg" style="min-height:16px"></div>
-        </div>
-        <div class="preset-row">
-          <button type="button" data-preset="household">✨ Xin 30 từ khoá Gia dụng SG</button>
-          <button type="button" data-preset="electrical">⚡ Xin 30 từ khoá Thiết bị điện SG</button>
-          <button type="button" data-preset="beauty">💄 Xin 30 từ khoá Mỹ phẩm SG</button>
-          <button type="button" data-preset="mombaby">👶 Xin 30 từ khoá Mẹ &amp; Bé SG</button>
-          <span id="claudeCustomPresets" style="display:contents"></span>
-        </div>
-        <div class="tpl-block">
-          <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">＋ Câu hỏi mẫu của bạn</div>
-          <div class="muted" style="margin-bottom:8px">Tự thêm nút mẫu riêng: nhập <b>nhãn nút</b> + <b>nội dung câu hỏi đầy đủ</b> rồi bấm Thêm — nút mới hiện ngay cùng hàng với 4 nút có sẵn (4 nút có sẵn là cố định, không sửa/xóa được). Mẫu của bạn có nút ✎ sửa và × xóa nhỏ bên cạnh, được lưu bền trên máy này.</div>
-          <input id="tplLabel" placeholder="Nhãn nút — VD: Xin 30 từ khoá Đồ chơi SG">
-          <textarea id="tplPrompt" rows="2" placeholder="Nội dung câu hỏi đầy đủ sẽ gửi cho Muse.ai — VD: Give me a numbered list of 30 toy keywords on Shopee Singapore (English only, no explanation)" style="margin-top:8px"></textarea>
-          <div class="btns" style="margin-top:8px">
-            <button class="btn-resume btn-small" id="btnTplAdd" type="button">＋ Thêm câu hỏi mẫu</button>
-            <button class="btn-reset btn-small" id="btnTplCancel" type="button" style="display:none">Hủy sửa</button>
-            <span class="muted" id="tplMsg"></span>
+        <details class="adv-settings">
+          <summary>⚙ Cài đặt nâng cao</summary>
+          <div class="adv-body">
+            <div>
+              <label>Repo GitHub (dạng owner/tên-repo)</label>
+              <input id="ghRepo" type="text" value="namheheh/shopee-pipeline-tool" placeholder="vd: ten-ban/shopee-pipeline-demo" autocomplete="off">
+              <div class="muted" style="margin-top:5px">Repo của dự án — đã cài sẵn phía server, không cần sửa. Chỉ đổi khi được hướng dẫn dùng repo khác.</div>
+            </div>
+            <div style="margin-top:10px">
+              <label>GitHub Token — chỉ cần khi repo để Private (token có quyền đọc nội dung repo)</label>
+              <input id="ghToken" type="password" placeholder="github_pat_... hoặc ghp_..." autocomplete="off">
+              <div class="muted" id="ghTokenStatus" style="margin-top:5px">Chưa lưu token trên máy này (repo Public thì không cần token).</div>
+            </div>
+            <p class="hint" style="margin-top:12px">Cách cập nhật hoạt động: bản mới được phát hành trên GitHub dưới dạng <b>Release</b> (tag là số phiên bản, đính kèm file <code>shopee-pipeline-demo.zip</code>). Cập nhật chỉ thay <b>file code</b> — <code>config.local.json</code> và thư mục <code>state/</code> (key, cookie, dữ liệu chạy) <b>không bao giờ bị đụng vào</b>; code cũ được sao lưu vào thư mục <code>backup/</code> (giữ 3 bản gần nhất) và bản mới lỗi cú pháp sẽ tự khôi phục bản cũ. Giá trị Repo/Token ở đây vẫn được lưu và tôn trọng như trước — thường bạn không cần mở mục này.</p>
           </div>
-        </div>
-        <div class="tpl-block">
-          <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">🔍 Đào sâu từ khóa</div>
-          <div class="muted" style="margin-bottom:8px">Từ <b>1 từ khóa gốc</b>, nhờ Muse.ai mở rộng thành list từ khóa <b>liên quan / long-tail</b> theo nhóm chủ đề để có thêm từ khóa đem đi cào. Lưu ý: đây là list do Muse.ai nghĩ ra theo hiểu biết của nó — <b>không phải dữ liệu lượt tìm kiếm thật của Shopee</b>; từ nào cào ra sản phẩm/hoa hồng hay không thì phải cào thử mới biết.</div>
-          <div class="dd-row">
-            <input id="ddSeed" placeholder="Từ khóa gốc — VD: steam mop" style="flex:1; min-width:180px">
-            <input id="ddCount" type="number" min="5" max="100" step="1" value="30" title="Số lượng từ khóa mong muốn" style="width:96px">
-            <button class="btn-run btn-small" id="btnDeepdive" type="button">🔍 Đào sâu</button>
-          </div>
-          <div class="muted" id="ddMsg" style="min-height:16px; margin-top:6px"></div>
-        </div>
-        <div class="muted" id="claudeQueue" style="margin-top:9px"></div>
-        <div class="chat-box" id="claudeChat"><div class="empty">Chưa có cuộc trò chuyện nào — gõ prompt bên dưới hoặc bấm 1 nút xin từ khoá ở trên.</div></div>
-        <div class="chat-input-row">
-          <textarea id="claudeInput" rows="2" placeholder="Chat trực tiếp với Muse.ai… (VD: Find 30 pet supply keywords for Shopee Singapore) — Enter để gửi, Shift+Enter để xuống dòng"></textarea>
-          <div class="col">
-            <button class="btn-run" id="btnClaudeSend" type="button">Gửi</button>
-            <button class="btn-reset btn-small" id="btnClaudeClear" type="button">Xóa chat</button>
-          </div>
-        </div>
-        <div class="muted" style="margin-top:8px">Prompt được xếp vào HÀNG ĐỢI trên server demo — extension xử lý lần lượt từng prompt. Lịch sử chat lưu bền trong <code>state/muse-bridge.json</code>: tắt máy mở lại vẫn còn, chỉ mất khi bấm <b>Xóa chat</b>.</div>
+        </details>
       </div>
     </div>
     <!-- Các trang luồng được JS dựng vào đây -->
+  </div>
+</div>
+
+<!-- ============ POPUP MINI CHAT CLAUDE — nổi góc dưới-phải (thay cho tab toàn trang cũ) ============ -->
+<button type="button" id="chatFab" title="Mở / đóng chat Muse">🤖 Chat Muse <span class="fab-dot" id="chatFabDot"></span><span class="fab-badge" id="chatFabBadge"></span></button>
+<div id="claudePanel" role="dialog" aria-label="Chat Bot Muse AI">
+  <div class="claude-panel-head">
+    <div class="claude-panel-title">
+      <span class="t">🤖 Chat Bot Muse AI</span>
+      <button type="button" class="claude-icon-btn" id="btnClaudeExpand" title="Phóng to / thu nhỏ panel">⛶</button>
+      <button type="button" class="claude-icon-btn" id="btnClaudeClose" title="Đóng panel">×</button>
+    </div>
+  </div>
+  <div class="claude-subtabs">
+    <button type="button" class="csub-btn active" data-subtab="chat">💬 Chat</button>
+    <button type="button" class="csub-btn" data-subtab="kw">🔑 Từ khóa <span class="csub-badge" id="kwBadge"></span></button>
+    <button type="button" class="csub-btn" data-subtab="tools">🧰 Công cụ</button>
+  </div>
+  <div class="cpane active" id="cpane-chat">
+    <div class="claude-scroll" id="claudeScroll">
+      <div class="muted" id="claudeQueue"></div>
+      <div class="chat-box" id="claudeChat"><div class="empty">Chưa có cuộc trò chuyện nào — gõ prompt bên dưới hoặc bấm 1 nút xin từ khoá ở trên.</div></div>
+      <div class="muted" style="margin-top:8px">Prompt được xếp vào HÀNG ĐỢI trên server demo — extension xử lý lần lượt từng prompt. Lịch sử chat lưu bền trong <code>state/muse-bridge.json</code>: tắt máy mở lại vẫn còn, chỉ mất khi bấm <b>Xóa lịch sử chat</b> ở tab 🧰 Công cụ.</div>
+    </div>
+    <div class="claude-bottom">
+      <div class="preset-row">
+        <button type="button" data-preset="household">✨ Xin 30 từ khoá Gia dụng SG</button>
+        <button type="button" data-preset="electrical">⚡ Xin 30 từ khoá Thiết bị điện SG</button>
+        <button type="button" data-preset="beauty">💄 Xin 30 từ khoá Mỹ phẩm SG</button>
+        <button type="button" data-preset="mombaby">👶 Xin 30 từ khoá Mẹ &amp; Bé SG</button>
+        <span id="claudeCustomPresets" style="display:contents"></span>
+      </div>
+      <div class="chat-input-row">
+        <textarea id="claudeInput" rows="2" placeholder="Chat trực tiếp với Muse.ai… (VD: Find 30 pet supply keywords for Shopee Singapore) — Enter để gửi, Shift+Enter để xuống dòng"></textarea>
+        <div class="col">
+          <button class="btn-run" id="btnClaudeSend" type="button">Gửi</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="cpane" id="cpane-kw">
+    <div class="claude-scroll">
+      <div class="tpl-block" style="margin-top:0">
+        <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">🔍 Đào sâu từ khóa</div>
+        <div class="muted" style="margin-bottom:8px">Từ <b>1 từ khóa gốc</b>, nhờ Muse.ai mở rộng thành list từ khóa <b>liên quan / long-tail</b> theo nhóm chủ đề để có thêm từ khóa đem đi cào. Lưu ý: đây là list do Muse.ai nghĩ ra theo hiểu biết của nó — <b>không phải dữ liệu lượt tìm kiếm thật của Shopee</b>; từ nào cào ra sản phẩm/hoa hồng hay không thì phải cào thử mới biết.</div>
+        <div class="dd-row">
+          <input id="ddSeed" placeholder="Từ khóa gốc — VD: steam mop" style="flex:1; min-width:150px">
+          <input id="ddCount" type="number" min="5" max="100" step="1" value="30" title="Số lượng từ khóa mong muốn" style="width:84px">
+          <button class="btn-run btn-small" id="btnDeepdive" type="button">🔍 Đào sâu</button>
+        </div>
+        <div class="muted" id="ddMsg" style="min-height:16px; margin-top:6px"></div>
+      </div>
+      <div id="claudeKwList"><div class="empty-note">Chưa có từ khóa nào được trích — hãy chat xin từ khóa ở tab 💬 Chat hoặc dùng Đào sâu ở trên; các khối từ khóa sẽ gom về đây.</div></div>
+    </div>
+  </div>
+  <div class="cpane" id="cpane-tools">
+    <div class="claude-scroll">
+      <div class="keyinfo" id="claudeStatus" style="margin-top:0">Đang kiểm tra kết nối extension…</div>
+      <div style="margin-top:8px">
+        <button type="button" class="btn-connect" id="btnClaudeConnect">🔗 Kết nối Muse</button>
+      </div>
+      <div id="claudeConnectHint">Bấm “Kết nối Muse” để bắt đầu — nút sẽ mở sẵn tab Muse.ai cho bạn. Việc <b>đăng nhập luôn do chính bạn thực hiện trên trang muse.ai chính thức</b>; web demo này không chạm vào mật khẩu Muse của bạn.</div>
+      <div class="warn" id="claudeSetup" style="display:none">
+        <b>Chưa thấy extension kết nối.</b> Làm 2 bước sau:<br>
+        1) Cài extension: mở <code>chrome://extensions</code> → bật <b>Chế độ nhà phát triển (Developer mode)</b> →
+        bấm <b>Load unpacked</b> → chọn thư mục <code>muse-bridge-extension</code> trong thư mục demo này.<br>
+        2) Mở sẵn <b>1 tab https://muse.ai</b> và <b>đăng nhập</b> tài khoản Muse của bạn trong tab đó — giữ tab mở khi chat.
+      </div>
+      <p class="hint">Xin từ khoá theo ngành từ Muse.ai rồi <b>đẩy thẳng sang ô từ khóa của luồng</b> để cào.
+        Cơ chế: demo ở localhost <b>không tự chạm được vào trang muse.ai</b> — cần extension cầu nối
+        <code>muse-bridge-extension</code> chạy trên tab Muse.ai <b>đã đăng nhập của chính bạn</b>: extension nhận prompt
+        từ demo, gõ vào khung chat Muse.ai, chờ trả lời xong rồi gửi kết quả về đây. Đây là cơ chế
+        <b>không chính thống</b> (tự động hoá giao diện web) — đọc kỹ cảnh báo trong HUONG-DAN.md trước khi dùng.</p>
+      <div class="tpl-block">
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-bottom:6px">
+          <input type="checkbox" id="replyFormEnabled" style="width:auto; margin:0"> Form trả lời mặc định — đang <span id="replyFormState">tắt</span>
+        </label>
+        <textarea id="replyFormText" rows="2" placeholder="VD: Trả lời dạng danh sách đánh số, tiếng Anh, không giải thích thêm."></textarea>
+        <div class="muted" style="margin-top:5px">Khi bật, đoạn form này được <b>tự nối vào cuối MỌI prompt gửi đi</b> (gõ tay hay bấm nút mẫu). Lịch sử chat chỉ hiện prompt gốc của bạn cho gọn — Muse.ai vẫn nhận đủ cả phần form. Form được lưu bền trên máy này.</div>
+        <div class="muted" id="replyFormMsg" style="min-height:16px"></div>
+      </div>
+      <div class="tpl-block">
+        <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">＋ Câu hỏi mẫu của bạn</div>
+        <div class="muted" style="margin-bottom:8px">Tự thêm nút mẫu riêng: nhập <b>nhãn nút</b> + <b>nội dung câu hỏi đầy đủ</b> rồi bấm Thêm — nút mới hiện ngay cùng hàng với 4 nút có sẵn (4 nút có sẵn là cố định, không sửa/xóa được). Mẫu của bạn có nút ✎ sửa và × xóa nhỏ bên cạnh, được lưu bền trên máy này.</div>
+        <input id="tplLabel" placeholder="Nhãn nút — VD: Xin 30 từ khoá Đồ chơi SG">
+        <textarea id="tplPrompt" rows="2" placeholder="Nội dung câu hỏi đầy đủ sẽ gửi cho Muse.ai — VD: Give me a numbered list of 30 toy keywords on Shopee Singapore (English only, no explanation)" style="margin-top:8px"></textarea>
+        <div class="btns" style="margin-top:8px">
+          <button class="btn-resume btn-small" id="btnTplAdd" type="button">＋ Thêm câu hỏi mẫu</button>
+          <button class="btn-reset btn-small" id="btnTplCancel" type="button" style="display:none">Hủy sửa</button>
+          <span class="muted" id="tplMsg"></span>
+        </div>
+      </div>
+      <div class="btns" style="margin-top:12px; border-top:1px solid #2d3646; padding-top:12px">
+        <button class="btn-reset btn-small" id="btnClaudeClear" type="button">🗑 Xóa lịch sử chat</button>
+        <span class="muted">Xóa lịch sử + các job đã xong; prompt đang chờ/đang chạy trong hàng đợi vẫn giữ nguyên.</span>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -377,7 +458,8 @@ function clampConc(v) {
   return Math.max(1, Math.min(20, Math.floor(n)));
 }
 
-// Gộp các từ khóa ĐÃ CHỌN trong panel hot vào nội dung ô từ khóa: mỗi từ
+// Gộp các từ khóa ĐÃ CHỌN (từ các khối từ khóa của Chat Bot Muse ở tab
+// 🔑 Từ khóa trong popup chat) vào nội dung ô từ khóa của 1 luồng: mỗi từ
 // thêm vào là 1 dòng mới ở cuối ô; KHỬ TRÙNG không phân biệt hoa thường
 // với các dòng đã có trong ô và với chính các từ trong cùng lô chọn.
 // Trả { text, added, skipped } — text là nội dung ô mới (không đổi nếu
@@ -429,8 +511,8 @@ var ERR_SUMMARY = {
 // đúng tab cũ. Chuyển tab chỉ ẩn/hiện DOM, KHÔNG đụng vào phiên chạy
 // phía server nên luồng ở tab khác vẫn chạy bình thường.
 var TAB_LS_KEY = 'shopeePipelineActiveTabV1';
-var activeCluster = null; // null = đang ở tab Kết nối API hoặc tab Chat Bot Muse
-var activePageKey = 'config'; // 'config' | 'claude' | tid của luồng — để nhớ tab qua F5
+var activeCluster = null; // null = đang ở tab Kết nối API; object = cụm luồng đang mở
+var activePageKey = 'config'; // 'config' | tid của luồng — để nhớ tab qua F5 (Chat Bot giờ là popup nổi, không còn là tab)
 
 function saveActiveTab() {
   try {
@@ -440,15 +522,13 @@ function saveActiveTab() {
 function readSavedTab() {
   try { return localStorage.getItem(TAB_LS_KEY); } catch (e) { return null; }
 }
-// c: null = tab Kết nối API; 'claude' = tab Chat Bot Muse; object = cụm luồng
+// c: null = tab Kết nối API; object = cụm luồng. (Chat Bot Muse không
+// còn là tab — nó là popup mini chat nổi góc dưới-phải, xem cuối trang.)
 function selectTab(c) {
-  var isClaude = (c === 'claude');
-  activeCluster = (c && !isClaude) ? c : null;
-  activePageKey = isClaude ? 'claude' : (activeCluster ? (activeCluster.tid || 'config') : 'config');
+  activeCluster = c || null;
+  activePageKey = activeCluster ? (activeCluster.tid || 'config') : 'config';
   $('tabConfig').classList.toggle('active', !c);
-  $('tabClaude').classList.toggle('active', isClaude);
   $('page-config').classList.toggle('active', !c);
-  $('page-claude').classList.toggle('active', isClaude);
   clusterList.forEach(function (x) {
     var on = x === c;
     x.els.tab.classList.toggle('active', on);
@@ -458,7 +538,6 @@ function selectTab(c) {
   window.scrollTo(0, 0);
 }
 $('tabConfig').onclick = function () { selectTab(null); };
-$('tabClaude').onclick = function () { selectTab('claude'); refreshBridge(); };
 
 // ------------------------- CỤM LUỒNG (trang riêng) -------------------------
 
@@ -490,22 +569,6 @@ var CLUSTER_HTML =
       '</select>' +
       '<label style="margin-top:12px">Từ khóa (mỗi dòng 1 từ khóa, tối đa 20)</label>' +
       '<textarea class="f-keywords" rows="3" placeholder="mỗi dòng 1 từ khóa"></textarea>' +
-      '<div class="btns" style="margin-top:8px">' +
-        '<button class="btn-resume btn-small f-hot-btn" type="button">🔥 Từ khóa đang hot</button>' +
-        '<span class="muted f-hot-status"></span>' +
-      '</div>' +
-      '<div class="hot-panel f-hot-panel" style="display:none">' +
-        '<div class="hot-head f-hot-title"></div>' +
-        '<div class="chips hot-chips f-hot-chips"></div>' +
-        '<div class="hot-ctrls">' +
-          '<button class="btn-reset btn-small f-hot-all" type="button">Chọn tất cả</button>' +
-          '<button class="btn-reset btn-small f-hot-none" type="button">Bỏ chọn</button>' +
-          '<button class="btn-run btn-small f-hot-add" type="button">Thêm vào ô từ khóa</button>' +
-          '<button class="btn-reset btn-small f-hot-reload" type="button">↻ Lấy lại</button>' +
-          '<button class="btn-reset btn-small f-hot-close" type="button">Đóng</button>' +
-        '</div>' +
-        '<div class="hot-msg f-hot-msg"></div>' +
-      '</div>' +
     '</div>' +
   '</div>' +
   '<div class="grid4">' +
@@ -627,17 +690,6 @@ function buildCluster(meta) {
       ckResult: q('.f-ck-result'),
       maxProducts: q('.f-maxProducts'),
       keywords: q('.f-keywords'),
-      hotBtn: q('.f-hot-btn'),
-      hotStatus: q('.f-hot-status'),
-      hotPanel: q('.f-hot-panel'),
-      hotTitle: q('.f-hot-title'),
-      hotChips: q('.f-hot-chips'),
-      hotAll: q('.f-hot-all'),
-      hotNone: q('.f-hot-none'),
-      hotAdd: q('.f-hot-add'),
-      hotReload: q('.f-hot-reload'),
-      hotClose: q('.f-hot-close'),
-      hotMsg: q('.f-hot-msg'),
       minSold: q('.f-minSold'),
       minCommission: q('.f-minCommission'),
       productType: q('.f-productType'),
@@ -770,89 +822,6 @@ function buildCluster(meta) {
       c.els.ckResult.innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không kiểm tra được cookie') + '</span>';
     });
   };
-  // ---- Từ khóa đang hot (Shopee SG) ----
-  // Danh sách lấy qua server (POST /api/hot-keywords) và được server lưu
-  // vào state của luồng; ở đây chỉ giữ bản sao hiển thị (c.hotData) để mở
-  // lại panel không phải gọi lại. Bấm ↻ Lấy lại mới gọi server lần nữa.
-  c.hotData = null;   // { fetchedAt, list:[{rank, query}] }
-  c.hotOpen = false;
-
-  function hotCheckedCount() {
-    return c.els.hotChips.querySelectorAll('input[type="checkbox"]:checked').length;
-  }
-  function updateHotAddLabel() {
-    var n = hotCheckedCount();
-    c.els.hotAdd.textContent = 'Thêm ' + n + ' từ khóa đã chọn vào ô từ khóa';
-    c.els.hotAdd.disabled = n === 0;
-  }
-  function renderHotPanel() {
-    var hd = c.hotData;
-    if (!hd || !hd.list) return;
-    var at = hd.fetchedAt ? new Date(hd.fetchedAt) : null;
-    c.els.hotTitle.textContent = 'Từ khóa đang hot trên Shopee SG — lấy lúc ' +
-      (at ? at.toLocaleTimeString('vi-VN') : '?') + ' (' + hd.list.length + ' từ khóa)';
-    c.els.hotChips.innerHTML = hd.list.map(function (it, i) {
-      return '<label class="chip hot-chip"><input type="checkbox" value="' + esc(it.query) + '"' +
-        (i < 9 ? ' checked' : '') + '><span class="rk">' + (it.rank || (i + 1)) + '.</span><span>' + esc(it.query) + '</span></label>';
-    }).join('');
-    Array.prototype.forEach.call(c.els.hotChips.querySelectorAll('input[type="checkbox"]'), function (cb) {
-      cb.addEventListener('change', updateHotAddLabel);
-    });
-    updateHotAddLabel();
-  }
-  c.renderHotPanel = renderHotPanel; // cho renderThread gọi khi state có danh sách mới hơn
-  function openHotPanel() { c.hotOpen = true; c.els.hotPanel.style.display = ''; }
-  function closeHotPanel() { c.hotOpen = false; c.els.hotPanel.style.display = 'none'; }
-  function fetchHot() {
-    c.els.hotStatus.innerHTML = '<span class="muted">Đang lấy từ khóa hot từ Shopee…</span>';
-    c.els.hotBtn.disabled = true;
-    Promise.resolve(ensureSaved(c)).then(function () {
-      if (!c.tid) throw new Error('Chưa lưu được luồng này — bấm "Lưu cấu hình" ở tab Kết nối API trước.');
-      return post('/api/hot-keywords', { threadId: c.tid });
-    }).then(function (r) {
-      c.els.hotBtn.disabled = false;
-      if (r && r.ok) {
-        c.hotData = { fetchedAt: r.fetchedAt, list: r.keywords || [] };
-        c.els.hotStatus.textContent = '';
-        c.els.hotMsg.textContent = '';
-        renderHotPanel();
-        openHotPanel();
-      } else {
-        c.els.hotStatus.innerHTML = '<span class="no">✘ ' + esc((r && r.error) || 'Không lấy được từ khóa hot') + '</span>';
-      }
-      refresh();
-    }).catch(function (e) {
-      c.els.hotBtn.disabled = false;
-      c.els.hotStatus.innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không lấy được từ khóa hot') + '</span>';
-    });
-  }
-  c.els.hotBtn.onclick = function () {
-    if (c.hotOpen) { closeHotPanel(); return; }
-    if (c.hotData && c.hotData.list && c.hotData.list.length) { renderHotPanel(); openHotPanel(); return; }
-    fetchHot();
-  };
-  c.els.hotReload.onclick = function () { fetchHot(); };
-  c.els.hotClose.onclick = function () { closeHotPanel(); };
-  c.els.hotAll.onclick = function () {
-    Array.prototype.forEach.call(c.els.hotChips.querySelectorAll('input[type="checkbox"]'), function (cb) { cb.checked = true; });
-    updateHotAddLabel();
-  };
-  c.els.hotNone.onclick = function () {
-    Array.prototype.forEach.call(c.els.hotChips.querySelectorAll('input[type="checkbox"]'), function (cb) { cb.checked = false; });
-    updateHotAddLabel();
-  };
-  c.els.hotAdd.onclick = function () {
-    var selected = Array.prototype.map.call(
-      c.els.hotChips.querySelectorAll('input[type="checkbox"]:checked'),
-      function (cb) { return cb.value; });
-    if (!selected.length) return;
-    var m = mergeHotKeywords(c.els.keywords.value, selected);
-    c.els.keywords.value = m.text;
-    persistSettings(c);
-    c.els.hotMsg.innerHTML = '<span class="ok">✔ Đã thêm ' + m.added + ' từ khóa' +
-      (m.skipped ? ' (bỏ qua ' + m.skipped + ' từ đã có trong ô)' : '') + '.</span>';
-  };
-
   c.els.expFinal.onclick = function () { if (c.tid) window.location = '/api/export?thread=' + encodeURIComponent(c.tid); };
 
   clusterList.push(c);
@@ -1098,20 +1067,6 @@ function renderThread(c, ps) {
     c.restoredInput = true;
     persistSettings(c);
   }
-  // Khôi phục danh sách TỪ KHÓA HOT đã lưu trong state của luồng (lấy từ
-  // trước / trước khi F5 hay restart): chỉ cập nhật khi fetchedAt đổi để
-  // không phá các ô tick người dùng đang chọn trong panel đang mở.
-  if (ps.hotKeywords && ps.hotKeywords.list && ps.hotKeywords.list.length) {
-    if (!c.hotData || c.hotData.fetchedAt !== ps.hotKeywords.fetchedAt) {
-      c.hotData = ps.hotKeywords;
-      if (c.hotOpen && c.renderHotPanel) c.renderHotPanel();
-      else if (!c.els.hotStatus.textContent) {
-        var hat = ps.hotKeywords.fetchedAt ? new Date(ps.hotKeywords.fetchedAt) : null;
-        c.els.hotStatus.textContent = 'Đã có danh sách hot đã lưu: ' + ps.hotKeywords.list.length +
-          ' từ khóa' + (hat ? ' (lấy lúc ' + hat.toLocaleTimeString('vi-VN') + ')' : '') + ' — bấm nút 🔥 để xem.';
-      }
-    }
-  }
   var s = ps.stages;
   // Cào — TÓM TẮT gọn: số liệu chính + ghi chú chung đúng 1 lần.
   // Danh sách từ khóa (chip) và trường API nằm trong "Xem chi tiết".
@@ -1352,7 +1307,7 @@ function refresh() {
 // extension trên tab muse.ai tự lấy job, gõ vào Muse.ai, trả kết quả về
 // -> server trích sẵn danh sách từ khóa từ câu trả lời (danh sách đánh số /
 // gạch đầu dòng) -> UI hiện chip + nút "Đẩy thẳng sang ô từ khóa của
-// Luồng đã chọn" (dùng lại mergeHotKeywords để khử trùng như panel hot).
+// Luồng đã chọn" (dùng mergeHotKeywords để khử trùng với ô từ khóa).
 
 var CLAUDE_PRESETS = {
   household: 'Give me a numbered list of 30 household keywords on Shopee Singapore (English only, no explanation)',
@@ -1362,6 +1317,169 @@ var CLAUDE_PRESETS = {
 };
 var claudeSig = '';         // chữ ký phần chat đã vẽ — tránh vẽ lại mỗi 1,5s
 var claudeKwByJob = {};     // jobId -> mảng keywords đã trích (cho nút Đẩy)
+
+// ------------------ Popup mini chat: mở/đóng, cỡ panel, tab con ------------------
+var PANEL_OPEN_KEY = 'shopeeClaudePanelOpenV1';
+var PANEL_SIZE_KEY = 'shopeeClaudePanelSizeV1';
+var SUBTAB_KEY = 'shopeeClaudeSubTabV1';
+var KW_SEEN_KEY = 'shopeeClaudeKwSeenV1';
+var lastBridgeStatus = null;   // status bridge gần nhất (renderBridge cập nhật)
+var currentSubTab = 'chat';    // 'chat' | 'kw' | 'tools'
+var seenKwJobs = [];           // jobId đã có khối từ khóa mà người dùng ĐÃ THẤY (cho badge tab Từ khóa)
+try {
+  seenKwJobs = JSON.parse(localStorage.getItem(KW_SEEN_KEY) || '[]');
+  if (!Array.isArray(seenKwJobs)) seenKwJobs = [];
+} catch (e) { seenKwJobs = []; }
+function saveKwSeen() {
+  try { localStorage.setItem(KW_SEEN_KEY, JSON.stringify(seenKwJobs.slice(-100))); } catch (e) {}
+}
+
+function setPanelOpen(open, save) {
+  $('claudePanel').classList.toggle('open', !!open);
+  if (save !== false) { try { localStorage.setItem(PANEL_OPEN_KEY, open ? '1' : '0'); } catch (e) {} }
+  if (open) {
+    refreshBridge();
+    if (currentSubTab === 'chat') { var sc = $('claudeScroll'); if (sc) sc.scrollTop = sc.scrollHeight; }
+  }
+}
+function selectClaudeSubTab(name, save) {
+  currentSubTab = name;
+  Array.prototype.forEach.call(document.querySelectorAll('.csub-btn'), function (b) {
+    b.classList.toggle('active', b.getAttribute('data-subtab') === name);
+  });
+  ['chat', 'kw', 'tools'].forEach(function (n) {
+    var el = $('cpane-' + n);
+    if (el) el.classList.toggle('active', n === name);
+  });
+  if (save !== false) { try { localStorage.setItem(SUBTAB_KEY, name); } catch (e) {} }
+  if (name === 'kw' && lastBridgeStatus) updateKwBadge(lastBridgeStatus.history || []);
+  if (name === 'chat') { var sc2 = $('claudeScroll'); if (sc2) sc2.scrollTop = sc2.scrollHeight; }
+}
+Array.prototype.forEach.call(document.querySelectorAll('.csub-btn'), function (b) {
+  b.onclick = function () { selectClaudeSubTab(b.getAttribute('data-subtab')); };
+});
+$('chatFab').onclick = function () { setPanelOpen(!$('claudePanel').classList.contains('open')); };
+$('btnClaudeClose').onclick = function () { setPanelOpen(false); };
+$('btnClaudeExpand').onclick = function () {
+  var large = $('claudePanel').classList.toggle('large');
+  try { localStorage.setItem(PANEL_SIZE_KEY, large ? 'large' : 'mini'); } catch (e) {}
+};
+// Khôi phục trạng thái panel + tab con qua F5 (chỉ trạng thái hiển thị —
+// dữ liệu chat vẫn do server giữ trong state/muse-bridge.json)
+(function restoreClaudePanel() {
+  var open = null, size = null, sub = null;
+  try {
+    open = localStorage.getItem(PANEL_OPEN_KEY);
+    size = localStorage.getItem(PANEL_SIZE_KEY);
+    sub = localStorage.getItem(SUBTAB_KEY);
+  } catch (e) {}
+  if (size === 'large') $('claudePanel').classList.add('large');
+  if (sub === 'kw' || sub === 'tools' || sub === 'chat') selectClaudeSubTab(sub, false);
+  if (open === '1') $('claudePanel').classList.add('open');
+})();
+
+// ------------------ Badge tab 🔑 Từ khóa ------------------
+// Đếm các khối từ khóa (theo jobId) CHƯA từng được thấy; đang ở tab Từ
+// khóa thì coi như đã thấy hết. Lịch sử bị xóa sạch -> quên luôn danh
+// sách đã thấy.
+function kwJobIdsOf(hist) {
+  var ids = [];
+  (hist || []).forEach(function (h) {
+    if (h.role !== 'user' && h.ok !== false && h.jobId && (h.keywords || []).length) ids.push(h.jobId);
+  });
+  return ids;
+}
+function updateKwBadge(hist) {
+  var ids = kwJobIdsOf(hist);
+  if (!ids.length && seenKwJobs.length) { seenKwJobs = []; saveKwSeen(); }
+  if (currentSubTab === 'kw') {
+    var changed = false;
+    ids.forEach(function (id) {
+      if (seenKwJobs.indexOf(id) === -1) { seenKwJobs.push(id); changed = true; }
+    });
+    if (changed) saveKwSeen();
+  }
+  var unseen = 0;
+  ids.forEach(function (id) { if (seenKwJobs.indexOf(id) === -1) unseen++; });
+  var badge = $('kwBadge');
+  if (badge) {
+    badge.textContent = unseen;
+    badge.className = 'csub-badge' + (unseen > 0 ? ' show' : '');
+  }
+}
+
+// ------------------ Nút "🔗 Kết nối Muse" một chạm ------------------
+// Suy trạng thái CHỈ từ 3 cờ của /api/muse-bridge/status (hàm thuần):
+//   noext     : chưa thấy extension -> bấm nút = làm nổi bật hộp hướng
+//               dẫn cài trong tab Công cụ (Chrome bắt cài tay đúng 1 lần
+//               duy nhất — KHÔNG nút nào cài thay được).
+//   notab     : có extension, chưa mở tab muse.ai -> bấm = mở tab muse.ai.
+//   login     : tab đã mở nhưng CHƯA đăng nhập -> bấm = mở tab muse.ai +
+//               nhắc đăng nhập TRÊN TRANG CHÍNH THỨC của Muse (không
+//               tồn tại API đăng nhập Muse cho web bên ngoài — demo
+//               không bao giờ chạm vào mật khẩu của người dùng).
+//   maybe     : ext + tab đều có nhưng loggedIn chưa xác định (null) ->
+//               "có vẻ đã sẵn sàng", KHÔNG khẳng định đã kết nối.
+//   connected : cả 3 cờ đều tốt -> đã kết nối thật, nút khóa màu xanh.
+function claudeConnectState(st) {
+  st = st || {};
+  if (!st.extensionConnected) return 'noext';
+  if (!st.museTabOpen) return 'notab';
+  if (st.loggedIn === false) return 'login';
+  if (st.loggedIn === true) return 'connected';
+  return 'maybe';
+}
+var CLAUDE_CONNECT_LABELS = {
+  noext: '🔗 Kết nối Muse',
+  notab: '🔗 Kết nối Muse — mở tab Muse.ai',
+  login: '🔗 Kết nối Muse — đăng nhập trong tab Muse.ai',
+  maybe: '🟡 Có vẻ đã sẵn sàng — mở Muse.ai để chắc chắn',
+  connected: '✅ Đã kết nối Muse'
+};
+var CLAUDE_CONNECT_HINTS = {
+  noext: 'Chưa thấy extension cầu nối. Bấm nút để xem bước cài extension — Chrome bắt buộc cài thủ công đúng 1 lần duy nhất, không nút nào cài thay được.',
+  notab: 'Extension đã sẵn sàng nhưng chưa có tab Muse.ai nào. Bấm nút để mở sẵn tab Muse.ai cho bạn.',
+  login: 'Hãy đăng nhập tài khoản Muse của bạn trong tab Muse.ai — đăng nhập diễn ra trên trang chính thức của Muse, web này không chạm vào mật khẩu của bạn.',
+  maybe: 'Extension và tab Muse.ai đều đã có, nhưng chưa xác định chắc chắn trạng thái đăng nhập — bấm nút để mở tab Muse.ai kiểm tra. Thấy ô chat trong tab đó là đã sẵn sàng chat.',
+  connected: 'Đã kết nối xong — sang tab 💬 Chat gõ prompt hoặc bấm nút xin từ khoá, Muse.ai sẽ trả lời qua extension.'
+};
+function renderClaudeConnect(st) {
+  var cs = claudeConnectState(st);
+  var btn = $('btnClaudeConnect');
+  if (!btn) return;
+  btn.textContent = CLAUDE_CONNECT_LABELS[cs];
+  btn.disabled = (cs === 'connected');
+  btn.className = 'btn-connect' + (cs === 'connected' ? ' st-connected' : cs === 'maybe' ? ' st-maybe' : (cs === 'notab' || cs === 'login') ? ' st-waiting' : '');
+  var hint = $('claudeConnectHint');
+  if (hint) hint.textContent = CLAUDE_CONNECT_HINTS[cs];
+}
+function renderChatFab(st) {
+  var cs = claudeConnectState(st);
+  var dot = $('chatFabDot');
+  if (dot) dot.className = 'fab-dot' + (cs === 'connected' ? ' on' : cs === 'noext' ? ' off' : '');
+  var n = (st.queueLength || 0) + (st.runningCount || 0);
+  var badge = $('chatFabBadge');
+  if (badge) { badge.textContent = n; badge.className = 'fab-badge' + (n > 0 ? ' show' : ''); }
+}
+$('btnClaudeConnect').onclick = function () {
+  var cs = claudeConnectState(lastBridgeStatus || {});
+  if (cs === 'connected') return;
+  if (cs === 'noext') {
+    var box = $('claudeSetup');
+    box.style.display = 'block';
+    if (box.scrollIntoView) box.scrollIntoView({ block: 'nearest' });
+    box.classList.remove('flash');
+    void box.offsetWidth; // ép reflow để viền nhấp nháy chạy lại từ đầu
+    box.classList.add('flash');
+    setTimeout(function () { box.classList.remove('flash'); }, 2800);
+    return;
+  }
+  window.open('https://muse.ai', '_blank');
+  if (cs === 'login') {
+    $('claudeConnectHint').textContent = 'Đã mở tab Muse.ai — hãy đăng nhập tài khoản Muse của bạn trong tab đó (trên trang chính thức của Muse). Trang này tự kiểm tra lại trạng thái sau vài giây, không cần F5.';
+  }
+  refreshBridge();
+};
 
 function claudeEnqueue(prompt) {
   return post('/api/muse-bridge/enqueue', { prompt: prompt }).then(function (r) {
@@ -1379,23 +1497,35 @@ function claudeJobStatus(st, jobId) {
 }
 
 function renderBridge(st) {
+  lastBridgeStatus = st;
   var parts = [];
   parts.push('Extension: ' + (st.extensionConnected ? '<span class="ok">✔ Đã kết nối</span>' : '<span class="no">✘ Chưa kết nối</span>'));
   parts.push('Tab Muse.ai: ' + (st.museTabOpen ? '<span class="ok">✔ Đã mở</span>' : '<span class="no">✘ Chưa mở</span>'));
   if (st.loggedIn === true) parts.push('<span class="ok">Đã đăng nhập Muse.ai</span>');
   else if (st.loggedIn === false) parts.push('<span class="no">CHƯA đăng nhập Muse.ai</span>');
+  else if (st.museTabOpen) parts.push('<span class="muted">Chưa xác định được trạng thái đăng nhập</span>');
   $('claudeStatus').innerHTML = parts.join(' · ');
   $('claudeSetup').style.display = st.extensionConnected ? 'none' : 'block';
   $('claudeQueue').textContent = 'Hàng đợi: ' + (st.queueLength || 0) + ' prompt đang chờ · ' +
     (st.runningCount || 0) + ' đang chạy — extension xử lý lần lượt từng prompt một.';
+  renderClaudeConnect(st);
+  renderChatFab(st);
   renderTemplates(st.templates || []);
   renderReplyForm(st.replyForm || { enabled: false, text: '' });
   var hist = st.history || [];
+  updateKwBadge(hist);
   var last = hist.length ? hist[hist.length - 1] : null;
   var sig = hist.length + '|' + (last ? (last.at + ':' + last.role + ':' + (last.jobId || '')) : '') +
     '|' + (st.queueLength || 0) + '|' + (st.runningCount || 0);
   if (sig === claudeSig) return;
   claudeSig = sig;
+  renderClaudeChat(st, hist);
+  renderClaudeKeywords(st, hist);
+}
+
+// Tab 💬 Chat: CHỈ bong bóng hội thoại. Khối từ khóa đầy đủ (chip + chọn
+// Luồng + nút Đẩy) nằm ở tab 🔑 Từ khóa — bong bóng chỉ ghi tóm tắt.
+function renderClaudeChat(st, hist) {
   var box = $('claudeChat');
   if (!hist.length) {
     box.innerHTML = '<div class="empty">Chưa có cuộc trò chuyện nào — gõ prompt bên dưới hoặc bấm 1 nút xin từ khoá ở trên.</div>';
@@ -1411,13 +1541,45 @@ function renderBridge(st) {
       return '<div class="msg me"><span class="who">Bạn · ' + esc(t) + '</span>' + esc(h.text) + stTxt + '</div>';
     }
     var kws = h.keywords || [];
-    if (h.jobId && kws.length) claudeKwByJob[h.jobId] = kws;
-    // Kết quả ĐÀO SÂU: hiện theo NHÓM (tiêu đề nhóm + số từ + chip checkbox
-    // từng từ, chọn/bỏ chọn theo nhóm) — text gốc thu vào "Xem trả lời gốc".
     if (h.type === 'deepdive' && h.ok !== false && h.groups && h.groups.length) {
-      var ddOpts = clusterList.map(function (c) {
-        return '<option value="' + esc(c.tid || '') + '">' + esc(clusterName(c)) + '</option>';
-      }).join('');
+      return '<div class="msg ai"><span class="who">Muse.ai · ' + esc(t) + '</span>' +
+        '🔍 Đào sâu "' + esc(h.seed || '') + '" xong: <b>' + kws.length + ' từ khóa</b> trong ' + h.groups.length +
+        ' nhóm — mở tab <b>🔑 Từ khóa</b> để chọn và đẩy sang luồng.' +
+        '<details class="det"><summary>Xem trả lời gốc</summary><div class="det-body">' + esc(h.text) + '</div></details></div>';
+    }
+    var kwNote = '';
+    if (kws.length && h.ok !== false) {
+      kwNote = '<div class="muted" style="margin-top:6px">🔑 Đã trích được <b>' + kws.length +
+        ' từ khóa</b> từ câu trả lời này — xem ở tab <b>🔑 Từ khóa</b> để đẩy sang luồng.</div>';
+    }
+    return '<div class="msg ai' + (h.ok === false ? ' err' : '') + '"><span class="who">Muse.ai · ' + esc(t) + '</span>' +
+      esc(h.text) + kwNote + '</div>';
+  }).join('');
+  var sc = $('claudeScroll');
+  if (sc && currentSubTab === 'chat') sc.scrollTop = sc.scrollHeight;
+}
+
+// Tab 🔑 Từ khóa: TẤT CẢ khối từ khóa trích được — khối phẳng từ câu trả
+// lời chat + khối ĐÀO SÂU theo nhóm — mỗi khối kèm chọn Luồng đích + nút
+// Đẩy (ủy quyền sự kiện trên #claudeKwList, xem bên dưới).
+function renderClaudeKeywords(st, hist) {
+  var list = $('claudeKwList');
+  var promptByJob = {};
+  hist.forEach(function (h) { if (h.role === 'user' && h.jobId) promptByJob[h.jobId] = h.text; });
+  var threadOpts = clusterList.map(function (c) {
+    return '<option value="' + esc(c.tid || '') + '">' + esc(clusterName(c)) + '</option>';
+  }).join('');
+  var blocks = [];
+  hist.forEach(function (h) {
+    if (h.role === 'user') return;
+    var kws = h.keywords || [];
+    if (h.jobId && kws.length) claudeKwByJob[h.jobId] = kws;
+    if (!kws.length || h.ok === false) return;
+    var t = h.at ? new Date(h.at).toLocaleTimeString('vi-VN') : '';
+    var src = (h.jobId && promptByJob[h.jobId])
+      ? '<div class="muted" style="margin-bottom:4px">Từ câu hỏi: ' + esc(trunc(promptByJob[h.jobId], 90)) + ' · ' + esc(t) + '</div>'
+      : '';
+    if (h.type === 'deepdive' && h.groups && h.groups.length) {
       var ddGroups = h.groups.map(function (g, gi) {
         return '<div class="dd-group" data-gi="' + gi + '"><div class="dd-group-head">' +
           '<span class="gname">' + esc(g.group) + '</span><span class="muted">(' + g.keywords.length + ' từ)</span>' +
@@ -1427,37 +1589,31 @@ function renderBridge(st) {
             return '<label class="chip hot-chip"><input type="checkbox" class="dd-kw" value="' + esc(k) + '" checked><span>' + esc(k) + '</span></label>';
           }).join('') + '</div></div>';
       }).join('');
-      var ddHtml = '<div class="kw-block dd-block"><div class="kw-title">🔍 Đào sâu "' + esc(h.seed || '') + '" — ' +
+      blocks.push('<div class="kw-block dd-block">' + src +
+        '<div class="kw-title">🔍 Đào sâu "' + esc(h.seed || '') + '" — ' +
         kws.length + ' từ khóa trong ' + h.groups.length + ' nhóm · Đã chọn: <span class="dd-sel-count">' + kws.length + '</span></div>' +
         ddGroups +
         '<div class="kw-ctrls"><span class="muted">Đẩy sang:</span>' +
-        '<select class="kw-target">' + ddOpts + '</select>' +
+        '<select class="kw-target">' + threadOpts + '</select>' +
         '<button type="button" class="btn-run btn-small" data-dd-push="' + esc(h.jobId || '') + '">Đẩy ' + kws.length + ' từ khóa đã chọn sang ô từ khóa của Luồng đã chọn</button></div>' +
-        '<div class="kw-push-msg"></div>' +
-        '<details class="det"><summary>Xem trả lời gốc</summary><div class="det-body">' + esc(h.text) + '</div></details></div>';
-      return '<div class="msg ai"><span class="who">Muse.ai · ' + esc(t) + '</span>' + ddHtml + '</div>';
+        '<div class="kw-push-msg"></div></div>');
+      return;
     }
-    var kwHtml = '';
-    if (kws.length) {
-      var opts = clusterList.map(function (c) {
-        return '<option value="' + esc(c.tid || '') + '">' + esc(clusterName(c)) + '</option>';
-      }).join('');
-      kwHtml = '<div class="kw-block"><div class="kw-title">🔑 Đã trích được ' + kws.length + ' từ khóa từ câu trả lời này:</div>' +
-        '<div class="chips">' + kws.map(function (k) { return '<span class="chip">' + esc(k) + '</span>'; }).join('') + '</div>' +
-        '<div class="kw-ctrls"><span class="muted">Đẩy sang:</span>' +
-        '<select class="kw-target">' + opts + '</select>' +
-        '<button type="button" class="btn-run btn-small" data-push="' + esc(h.jobId || '') + '">Đẩy thẳng sang ô từ khóa của Luồng đã chọn</button></div>' +
-        '<div class="kw-push-msg"></div></div>';
-    }
-    return '<div class="msg ai' + (h.ok === false ? ' err' : '') + '"><span class="who">Muse.ai · ' + esc(t) + '</span>' +
-      esc(h.text) + kwHtml + '</div>';
-  }).join('');
-  box.scrollTop = box.scrollHeight;
+    blocks.push('<div class="kw-block">' + src +
+      '<div class="kw-title">🔑 Đã trích được ' + kws.length + ' từ khóa từ câu trả lời này:</div>' +
+      '<div class="chips">' + kws.map(function (k) { return '<span class="chip">' + esc(k) + '</span>'; }).join('') + '</div>' +
+      '<div class="kw-ctrls"><span class="muted">Đẩy sang:</span>' +
+      '<select class="kw-target">' + threadOpts + '</select>' +
+      '<button type="button" class="btn-run btn-small" data-push="' + esc(h.jobId || '') + '">Đẩy thẳng sang ô từ khóa của Luồng đã chọn</button></div>' +
+      '<div class="kw-push-msg"></div></div>');
+  });
+  list.innerHTML = blocks.length ? blocks.join('')
+    : '<div class="empty-note">Chưa có từ khóa nào được trích — hãy chat xin từ khóa ở tab 💬 Chat hoặc dùng Đào sâu ở trên; các khối từ khóa sẽ gom về đây.</div>';
 }
 
-// Bấm nút "Đẩy thẳng..." trong 1 bong bóng trả lời (ủy quyền sự kiện vì
-// nội dung chat được dựng lại mỗi lần có tin mới)
-$('claudeChat').addEventListener('click', function (ev) {
+// Bấm nút "Đẩy thẳng..." trong 1 khối từ khóa ở tab 🔑 Từ khóa (ủy quyền
+// sự kiện vì nội dung được dựng lại mỗi lần có kết quả mới)
+$('claudeKwList').addEventListener('click', function (ev) {
   var btn = ev.target && ev.target.closest ? ev.target.closest('[data-push]') : null;
   if (!btn) return;
   var jobId = btn.getAttribute('data-push');
@@ -1493,7 +1649,7 @@ $('btnDeepdive').onclick = function () {
   $('ddMsg').innerHTML = '<span class="muted">Đang xếp job đào sâu "' + esc(seed) + '" vào hàng đợi…</span>';
   post('/api/muse-bridge/enqueue', { type: 'deepdive', seed: seed, count: n }).then(function (r) {
     if (r && !r.ok) { $('ddMsg').innerHTML = '<span class="no">✘ ' + esc(r.error || 'Không xếp job đào sâu được') + '</span>'; return; }
-    $('ddMsg').innerHTML = '<span class="ok">✔ Đã xếp job đào sâu "' + esc(seed) + '" — kết quả sẽ hiện trong khung chat bên dưới khi Muse.ai trả lời xong.</span>';
+    $('ddMsg').innerHTML = '<span class="ok">✔ Đã xếp job đào sâu "' + esc(seed) + '" — kết quả sẽ hiện ngay tại tab này (khối bên dưới) khi Muse.ai trả lời xong.</span>';
     claudeSig = '';
     refreshBridge();
   }).catch(function (e) { $('ddMsg').innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'; });
@@ -1511,13 +1667,13 @@ function ddUpdateCounts(block) {
     btn.disabled = sel === 0;
   }
 }
-$('claudeChat').addEventListener('change', function (ev) {
+$('claudeKwList').addEventListener('change', function (ev) {
   if (ev.target && ev.target.classList && ev.target.classList.contains('dd-kw')) {
     var block = ev.target.closest('.dd-block');
     if (block) ddUpdateCounts(block);
   }
 });
-$('claudeChat').addEventListener('click', function (ev) {
+$('claudeKwList').addEventListener('click', function (ev) {
   var el = ev.target;
   if (!el || !el.closest) return;
   var allBtn = el.closest('[data-dd-all]');
@@ -1564,7 +1720,7 @@ $('btnClaudeSend').onclick = claudeSendFromInput;
 $('claudeInput').addEventListener('keydown', function (e) {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); claudeSendFromInput(); }
 });
-Array.prototype.forEach.call(document.querySelectorAll('#page-claude [data-preset]'), function (b) {
+Array.prototype.forEach.call(document.querySelectorAll('#claudePanel [data-preset]'), function (b) {
   b.onclick = function () {
     var p = CLAUDE_PRESETS[b.getAttribute('data-preset')];
     if (p) claudeEnqueue(p);
@@ -1700,16 +1856,14 @@ fetch('/api/config').then(function (r) { return r.json(); }).then(function (cfg)
   });
   renumberClusters();
   var saved = readSavedTab();
-  if (saved === 'claude') {
-    selectTab('claude');
-  } else {
-    var initial = null;
-    if (saved && saved !== 'config') initial = clusterByTid(saved);
-    if (saved === 'config') initial = null;
-    else if (!initial && saved !== 'config') initial = cfg.hasKey ? clusterList[0] : null;
-    selectTab(initial || null);
-    if (!cfg.hasKey && saved !== 'config' && !initial) selectTab(null);
-  }
+  // saved === 'claude' là tàn dư của bản cũ (Chat Bot từng là 1 tab) —
+  // Chat Bot giờ là popup nổi nên bỏ qua giá trị đó như chưa lưu tab nào.
+  var initial = null;
+  if (saved && saved !== 'config' && saved !== 'claude') initial = clusterByTid(saved);
+  if (saved === 'config' || saved === 'claude') initial = null;
+  else if (!initial && saved !== 'config' && saved !== 'claude') initial = cfg.hasKey ? clusterList[0] : null;
+  selectTab(initial || null);
+  if (!cfg.hasKey && saved !== 'config' && saved !== 'claude' && !initial) selectTab(null);
   refresh();
 }).catch(function () {
   var c = buildCluster(null);

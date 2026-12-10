@@ -6,13 +6,13 @@ Chạy hoàn toàn bằng Node.js thuần, **không cần cài thêm thư viện
 
 ## Bố cục giao diện — mỗi luồng 1 trang (tab) riêng
 
-Đầu trang là **thanh tab**: `[🔑 Kết nối API] [🤖 Chat Bot Muse] [Luồng 1] [Luồng 2] … [＋ Thêm luồng]`.
+Đầu trang là **thanh tab**: `[🔑 Kết nối API] [Luồng 1] [Luồng 2] … [＋ Thêm luồng]`. Chat Bot Muse **không còn là tab** — từ bản 2026.12.10-3 nó là **popup mini chat nổi ở góc dưới-phải** (nút `🤖 Chat Muse`), mở được từ mọi trang — xem mục riêng "Chat Bot Muse AI (lái phiên muse.ai)" bên dưới.
 
 - Tab **Kết nối API**: phần **dùng chung** — API key (nhập **1 lần**, dùng chung cho mọi luồng),
   nút Kiểm tra key, nút Lưu cấu hình và nút Xóa phiên tất cả luồng.
-- Tab **🤖 Chat Bot Muse**: khung chat lái phiên Muse.ai đã đăng nhập của bạn (qua extension
-  cầu nối đi kèm) để xin từ khoá theo ngành / đào sâu từ khóa rồi đẩy sang ô từ khóa của luồng —
-  xem mục riêng "Chat Bot Muse AI (lái phiên muse.ai)" bên dưới.
+- **Popup 🤖 Chat Muse** (nút nổi cố định góc dưới-phải, có mặt ở mọi trang): mini chat lái phiên
+  Muse.ai đã đăng nhập của bạn (qua extension cầu nối đi kèm) để xin từ khoá theo ngành / đào sâu
+  từ khóa rồi đẩy sang ô từ khóa của luồng — chi tiết ở mục "Chat Bot Muse AI" bên dưới.
 - Mỗi tab **Luồng N** mở ra **trang riêng của luồng đó**, chứa **toàn bộ thông số riêng**:
   cookie Shopee (+ proxy), maxProducts, từ khóa, ngưỡng lọc (đã bán tối thiểu, hoa hồng tối thiểu,
   loại sản phẩm), số luồng check ảnh song song, tiến trình, nhật ký, nút **Chạy / Chạy tiếp /
@@ -89,42 +89,46 @@ Muốn tắt: quay lại cửa sổ đang chạy server và bấm `Ctrl + C`.
   trường nào thì **không qua được tầng lọc của trường đó** — hệ thống báo rõ chứ không tự
   điền số 0 (trừ trường hợp "không có hoa hồng" — xem bảng dưới).
 
-## Từ khóa đang hot trên Shopee (nút 🔥 trong mỗi luồng)
+## Từ khóa đang hot trên Shopee — ĐÃ GỠ khỏi giao diện
 
-Trong trang của mỗi luồng, ngay dưới ô nhập từ khóa có nút **🔥 Từ khóa đang hot**:
+> Tính năng "🔥 Từ khóa đang hot" (nút + panel chip trong trang của mỗi luồng) đã được **gỡ khỏi
+> giao diện từ bản 2026.12.10-3** — phần từ khóa nay do Chat Bot Muse lo. Endpoint phía server
+> (`/api/hot-keywords`) vẫn được giữ nguyên phòng khi cần dùng lại, nhưng giao diện không còn nút nào gọi tới.
 
-- Bấm nút → demo gọi thẳng tới Shopee lấy danh sách từ khóa đang hot **toàn sàn
-  Shopee SG** (đúng danh sách Shopee hiển thị dưới ô tìm kiếm trang chủ), rồi hiện
-  một panel ngay dưới ô từ khóa: mỗi từ khóa là 1 chip có số thứ hạng và ô tick chọn.
-- **9 từ đầu được chọn sẵn** (đúng 9 từ Shopee show dưới ô tìm kiếm). Bấm
-  **Chọn tất cả** / **Bỏ chọn** để thay đổi, rồi bấm **Thêm X từ khóa đã chọn vào ô
-  từ khóa** — các từ mới được nối thêm vào ô từ khóa (mỗi từ 1 dòng); từ nào đã có
-  trong ô (so khớp **không phân biệt hoa thường**) sẽ bị bỏ qua, và panel báo rõ
-  "Đã thêm N từ khóa (bỏ qua M từ đã có)".
-- Danh sách đã lấy được **lưu vào state của luồng** — F5, tắt máy mở lại vẫn còn;
-  bấm nút 🔥 là xem lại danh sách đã lưu, muốn danh sách mới hơn thì bấm
-  **↻ Lấy lại** trong panel.
-- Nếu luồng đã lưu cookie Shopee, demo gửi kèm cookie đó khi gọi Shopee (cookie chỉ
-  nằm trên máy bạn, không hiện ra ngoài). Chưa có cookie vẫn lấy thử được; nếu Shopee
-  chặn (HTTP 403 / bắt đăng nhập), demo báo rõ: hãy nạp cookie Shopee cho luồng đó
-  rồi lấy lại.
+## Chat Bot Muse AI (lái phiên muse.ai) — popup mini chat góc dưới-phải
 
-Lưu ý về danh sách hot:
-
-- Đây là từ khóa hot **toàn sàn SG, không theo ngành hàng** — lẫn cả từ khóa của
-  ngành khác; chỉ tick những từ liên quan tới ngành của bạn.
-- Shopee **không công bố lượt tìm kiếm** của từng từ — thứ hạng chỉ là thứ tự trong
-  danh sách, không có con số để so sánh hay sắp xếp lại.
-- Shopee làm mới danh sách khoảng **6 phút/lần** (refresh 360 giây) — lấy lại liên
-  tục trong vài phút thường vẫn ra cùng một danh sách.
-- Các mục là **tên shop** (Shopee chèn lẫn vào danh sách) đã được demo **lọc bỏ tự
-  động** — panel chỉ còn từ khóa thật.
-
-## Chat Bot Muse AI (lái phiên muse.ai) — tab 🤖 Chat Bot Muse
-
-Tab **🤖 Chat Bot Muse** cho bạn "xin từ khoá" theo ngành từ Muse.ai rồi
+Popup **🤖 Chat Muse** cho bạn "xin từ khoá" theo ngành từ Muse.ai rồi
 **đẩy thẳng list từ khóa sang ô từ khóa của một luồng** để cào — giống màn hình
 chat bot Muse trong các tool mẫu.
+
+### Mở popup + nút 🔗 Kết nối Muse (một chạm)
+
+- **Nút nổi `🤖 Chat Muse`** nằm cố định ở **góc dưới-phải** mọi trang của demo. Trên nút có
+  **chấm trạng thái kết nối** (xanh lá = đã kết nối Muse, đỏ = chưa thấy extension, xám = đang
+  chưa chắc chắn) và **huy hiệu số job** đang chờ/đang chạy (chỉ hiện khi > 0). Bấm nút để mở
+  popup, bấm lại (hoặc nút **×**) để đóng; trạng thái mở/đóng + cỡ panel được **nhớ qua F5**.
+- Panel popup rộng ~400px × cao ~600px; nút **⛶** phóng to panel (~720px × 88vh) để thao tác với
+  list từ khóa / đào sâu cho thoải mái, bấm lại để thu về. Trên màn hình nhỏ (≤640px) panel chiếm
+  gần toàn màn hình.
+- Bên trong panel có **3 tab con** (chuyển qua lại không tải lại trang, tab đang chọn được nhớ qua F5):
+  - **💬 Chat**: lịch sử chat + hàng chip câu hỏi mẫu (cuộn ngang) ngay trên ô nhập + nút Gửi.
+  - **🔑 Từ khóa**: form **Đào sâu từ khóa** ở trên; bên dưới là **tất cả khối từ khóa trích được**
+    (từ câu trả lời chat dạng phẳng + kết quả đào sâu theo nhóm) kèm chọn Luồng đích + nút Đẩy.
+    Khi có khối từ khóa mới về mà bạn đang ở tab khác, tab này hiện **huy hiệu đỏ ghi số khối mới**.
+  - **🧰 Công cụ**: nút/trạng thái **Kết nối Muse**, hộp hướng dẫn cài extension, **Form trả lời
+    mặc định**, quản lý **Câu hỏi mẫu của bạn** (thêm/sửa/xóa) và nút **Xóa lịch sử chat**.
+- **Nút `🔗 Kết nối Muse`** (trong tab 🧰 Công cụ) gom mọi bước kết nối về 1 nút bấm và **tự nhận
+  diện trạng thái** (trang tự kiểm tra lại mỗi ~1,5 giây, không cần F5):
+  - *Chưa thấy extension*: bấm nút → hộp hướng dẫn cài extension được làm nổi bật ngay trong tab
+    Công cụ. Chrome **bắt buộc cài thủ công đúng 1 lần duy nhất** — không nút nào cài thay được.
+  - *Có extension nhưng chưa mở tab muse.ai*: bấm nút → demo **mở sẵn tab https://muse.ai** cho bạn,
+    nút chuyển sang trạng thái chờ.
+  - *Tab muse.ai đã mở nhưng chưa đăng nhập*: giữ trạng thái chờ + dòng nhắc đăng nhập. **Việc đăng
+    nhập luôn do chính bạn thực hiện trên trang muse.ai chính thức** — không tồn tại API đăng nhập
+    Muse cho web bên ngoài, và web demo này **không bao giờ chạm vào mật khẩu Muse của bạn**.
+  - *Đã kết nối*: nút đổi thành **`✅ Đã kết nối Muse`** (xanh lá, khóa bấm) — chat sẵn sàng dùng.
+  - Nếu trạng thái đăng nhập **chưa xác định chắc chắn** được, nút hiện `🟡 Có vẻ đã sẵn sàng` —
+    demo **không khẳng định bừa** đã kết nối; mở tab muse.ai thấy ô chat là dùng được.
 
 ### Cơ chế — đọc kỹ để hiểu đúng
 
@@ -154,7 +158,8 @@ chat bot Muse trong các tool mẫu.
    thư mục demo này.
 4. Mở sẵn **1 tab https://muse.ai** và **đăng nhập** tài khoản Muse của bạn
    trong tab đó. **Giữ tab này mở** trong lúc dùng chat bot.
-5. Quay lại demo, mở tab **🤖 Chat Bot Muse**: dòng trạng thái phải hiện
+5. Quay lại demo, mở popup **🤖 Chat Muse** → tab **🧰 Công cụ**: nút Kết nối phải hiện
+   **✅ Đã kết nối Muse** và dòng trạng thái hiện
    **Extension: ✔ Đã kết nối · Tab Muse.ai: ✔ Đã mở**. Icon extension trên
    thanh công cụ Chrome cũng hiện huy hiệu **ON** (xanh) khi nối được server
    demo, **OFF** (đỏ) khi server demo chưa chạy, **RUN** (xanh dương) khi đang
@@ -162,33 +167,38 @@ chat bot Muse trong các tool mẫu.
 
 ### Cách dùng
 
-- **Gõ prompt tự do** ở ô chat cuối trang (Enter để gửi, Shift+Enter xuống
-  dòng), hoặc bấm **nút mẫu có sẵn**:
+- Mở popup **🤖 Chat Muse** → tab **💬 Chat**. **Gõ prompt tự do** ở ô chat ở đáy
+  panel (Enter để gửi, Shift+Enter xuống dòng), hoặc bấm **nút mẫu có sẵn** ở hàng
+  chip ngay trên ô nhập:
   `✨ Xin 30 từ khoá Gia dụng SG` · `⚡ Xin 30 từ khoá Thiết bị điện SG` ·
   `💄 Xin 30 từ khoá Mỹ phẩm SG` · `👶 Xin 30 từ khoá Mẹ & Bé SG`
   (các nút này gửi prompt tiếng Anh dạng "Give me a numbered list of 30 …
   keywords on Shopee Singapore (English only, no explanation)").
-- Khi câu trả lời về và trích được từ khóa, dưới bong bóng trả lời hiện **khối
-  chip từ khóa** + ô chọn **Luồng đích** + nút **Đẩy thẳng sang ô từ khóa của
-  Luồng đã chọn**: các từ được nối thêm vào ô từ khóa của luồng đó (mỗi từ
-  1 dòng), **từ đã có trong ô sẽ bị bỏ qua** (so khớp không phân biệt hoa
-  thường) và màn hình báo rõ "Đã thêm N (bỏ qua M từ đã có)". Sau đó mở tab
-  của luồng đó để xem lại / bấm **Chạy** như bình thường.
+- Khi câu trả lời về và trích được từ khóa, bong bóng trả lời chỉ ghi tóm tắt
+  ("Đã trích được N từ khóa"); **khối chip từ khóa đầy đủ** nằm ở tab **🔑 Từ
+  khóa** của popup (tab này hiện huy hiệu đỏ nếu bạn đang ở tab khác): chọn
+  **Luồng đích** rồi bấm **Đẩy thẳng sang ô từ khóa của Luồng đã chọn** — các từ
+  được nối thêm vào ô từ khóa của luồng đó (mỗi từ 1 dòng), **từ đã có trong ô
+  sẽ bị bỏ qua** (so khớp không phân biệt hoa thường) và màn hình báo rõ "Đã
+  thêm N (bỏ qua M từ đã có)". Sau đó mở tab của luồng đó để xem lại / bấm
+  **Chạy** như bình thường.
 
 ### Câu hỏi mẫu tự thêm
 
 - Ngoài 4 nút mẫu có sẵn (cố định, không sửa/xóa được), bạn **tự thêm nút mẫu
-  của riêng mình**: trong mục **＋ Câu hỏi mẫu của bạn**, nhập **nhãn nút** +
+  của riêng mình**: trong tab **🧰 Công cụ** của popup, mục **＋ Câu hỏi mẫu của
+  bạn**, nhập **nhãn nút** +
   **nội dung câu hỏi đầy đủ** → bấm **＋ Thêm câu hỏi mẫu**. Nút mới hiện ngay
   cùng hàng với 4 nút có sẵn.
-- Mỗi mẫu tự thêm có nút **✎** (sửa — nội dung được nạp lại vào form, sửa xong
-  bấm **💾 Lưu sửa câu hỏi mẫu**) và nút **×** (xóa, có hỏi xác nhận).
+- Mỗi mẫu tự thêm có nút **✎** (sửa — popup tự nhảy sang tab 🧰 Công cụ và nạp
+  nội dung vào form, sửa xong bấm **💾 Lưu sửa câu hỏi mẫu**) và nút **×** (xóa,
+  có hỏi xác nhận).
 - Mẫu tự thêm **lưu bền trong state bridge** trên máy này: F5, tắt máy mở lại
   vẫn còn; chỉ mất khi bạn tự bấm × xóa.
 
 ### Form trả lời mặc định
 
-- Mục **Form trả lời mặc định** có 1 ô soạn thảo + công tắc bật/tắt. Khi
+- Mục **Form trả lời mặc định** (tab **🧰 Công cụ** của popup) có 1 ô soạn thảo + công tắc bật/tắt. Khi
   **bật**, đoạn form bạn viết (vd: *"Trả lời dạng danh sách đánh số, tiếng
   Anh, không giải thích thêm."*) được **tự động nối vào cuối MỌI prompt gửi
   đi** — cả prompt gõ tay lẫn prompt từ nút mẫu (có sẵn và tự thêm).
@@ -198,8 +208,9 @@ chat bot Muse trong các tool mẫu.
 
 ### Đào sâu từ khóa
 
-Khối **🔍 Đào sâu từ khóa** trong tab Chat Bot Muse: nhập **1 từ khóa gốc**
-(vd `steam mop`) + **số lượng mong muốn** (mặc định 30) → bấm **🔍 Đào sâu**.
+Form **🔍 Đào sâu từ khóa** nằm ở đầu tab **🔑 Từ khóa** trong popup: nhập
+**1 từ khóa gốc** (vd `steam mop`) + **số lượng mong muốn** (mặc định 30) →
+bấm **🔍 Đào sâu**.
 
 - Demo gửi cho Muse.ai một prompt cố định yêu cầu mở rộng từ khóa gốc thành
   các từ khóa **liên quan / long-tail** mà người mua thật hay tìm, **xếp theo
@@ -207,12 +218,13 @@ Khối **🔍 Đào sâu từ khóa** trong tab Chat Bot Muse: nhập **1 từ k
   số bên dưới). Job đào sâu đi **chung hàng đợi** với chat thường; nếu Form
   trả lời mặc định đang bật thì form vẫn được nối vào cuối prompt như mọi
   prompt khác.
-- Kết quả hiện trong khung chat **theo từng nhóm**: tiêu đề nhóm + số từ,
+- Kết quả hiện ở tab **🔑 Từ khóa** (bong bóng trong tab 💬 Chat chỉ ghi tóm
+  tắt; tab Từ khóa hiện huy hiệu đỏ khi có kết quả mới) **theo từng nhóm**: tiêu đề nhóm + số từ,
   mỗi từ khóa là 1 chip có ô tick — **mặc định chọn tất cả** khi kết quả mới
   về. Có nút **Chọn nhóm / Bỏ chọn nhóm** cho từng nhóm, và tổng số từ đã
   chọn cập nhật trực tiếp. Chọn **Luồng đích** rồi bấm **Đẩy X từ khóa đã
-  chọn sang ô từ khóa của Luồng đã chọn** — cơ chế khử trùng như panel từ
-  khóa hot (báo rõ đã thêm N / bỏ qua M từ đã có).
+  chọn sang ô từ khóa của Luồng đã chọn** — cơ chế khử trùng giống nút Đẩy của
+  khối từ khóa phẳng (báo rõ đã thêm N / bỏ qua M từ đã có).
 - Kết quả đào sâu được **lưu bền** cùng lịch sử chat — tắt máy mở lại vẫn
   xem và đẩy tiếp được.
 - ⚠ **Lưu ý quan trọng**: list đào sâu là do **Muse.ai nghĩ ra theo hiểu
@@ -235,7 +247,7 @@ sẽ là 1 dòng lỗi kèm **mã chẩn đoán**. Hãy **gửi nguyên mã + d�
 | `NO_RESPONSE` | Đã gửi nhưng 30 giây không thấy câu trả lời mới | Kiểm tra tab muse.ai có đang lỗi mạng/không, rồi gửi lại prompt |
 | `TIMEOUT_RESPONSE` | Chờ 150 giây mà câu trả lời chưa ổn định xong | Câu hỏi có thể quá dài — thử chia nhỏ rồi gửi lại |
 | `EMPTY_RESPONSE` | Trích được câu trả lời rỗng | Gửi lại mã này để kiểm tra cách trích text |
-| (không có mã, khung chat đứng yên) | Extension chưa kết nối / tab muse.ai đã đóng / server demo chưa chạy | Xem dòng trạng thái đầu tab Chat Bot + huy hiệu trên icon extension |
+| (không có mã, khung chat đứng yên) | Extension chưa kết nối / tab muse.ai đã đóng / server demo chưa chạy | Xem dòng trạng thái trong tab 🧰 Công cụ của popup + huy hiệu trên icon extension |
 
 ### ⚠ CẢNH BÁO THẲNG — đọc trước khi dùng tính năng này
 
@@ -444,10 +456,13 @@ Phiên bản hiện tại của bản demo đang chạy được ghi trong file 
 ### Thiết lập (làm 1 lần)
 
 1. **Repo GitHub: KHÔNG cần nhập.** Repo của dự án (`namheheh/shopee-pipeline-tool`) đã được **cài sẵn**
-   trong demo — ô Repo luôn hiện sẵn giá trị này kèm ghi chú "đã cài sẵn, không cần sửa", và nút
-   **Kiểm tra cập nhật** bấm là chạy ngay. Chỉ khi được hướng dẫn dùng repo khác (ví dụ bản fork cho dev)
-   mới cần sửa ô này (chấp nhận dạng `owner/tên-repo` hoặc dán cả URL `https://github.com/owner/tên-repo`).
-2. Nếu repo để **Private** (repo của dự án đang để Private): nhập **GitHub Token** có quyền **đọc nội dung repo** (fine-grained token:
+   phía server trong demo, và nút **Kiểm tra cập nhật** bấm là chạy ngay. Từ bản 2026.12.10-3, 2 ô nhập
+   **Repo GitHub** và **GitHub Token** được gom vào mục thu gọn **⚙ Cài đặt nâng cao** ở cuối khối Cập
+   nhật (mặc định đóng) cho gọn — giá trị đã lưu vẫn được tôn trọng như trước. Chỉ khi được hướng dẫn
+   dùng repo khác (ví dụ bản fork cho dev) mới cần mở mục đó ra sửa ô Repo (chấp nhận dạng
+   `owner/tên-repo` hoặc dán cả URL `https://github.com/owner/tên-repo`).
+2. Repo của dự án đang để **Public** nên **không cần token**. Chỉ khi dùng repo **Private** mới cần
+   nhập **GitHub Token** (trong mục ⚙ Cài đặt nâng cao) có quyền **đọc nội dung repo** (fine-grained token:
    quyền *Contents: Read-only* trên đúng repo đó; hoặc classic token có scope `repo`). Repo **Public** thì không cần token.
    Token được lưu trong `config.local.json` trên máy này giống API key đối tác — giao diện **không bao giờ hiện lại
    nguyên văn token** (chỉ hiện trạng thái đã lưu + vài ký tự che), và token không được gửi đi đâu ngoài GitHub.
@@ -500,16 +515,16 @@ Phiên bản hiện tại của bản demo đang chạy được ghi trong file 
 shopee-pipeline-demo/
   server.js                          <- server + toàn bộ logic dây chuyền đa luồng + cầu nối Muse.ai
   VERSION                            <- số phiên bản của bản demo này (dùng cho tự cập nhật qua GitHub)
-  public/index.html                  <- giao diện dạng tab (mỗi luồng 1 trang riêng + tab Kết nối API + tab Chat Bot Muse)
+  public/index.html                  <- giao diện dạng tab (mỗi luồng 1 trang riêng + tab Kết nối API) + popup mini chat Muse nổi góc dưới-phải
   xlsx-mini.js                       <- bộ xuất file .xlsx (mượn từ tool Check Ảnh)
-  muse-bridge-extension/             <- extension Chrome cầu nối sang tab muse.ai (cho tab Chat Bot Muse)
+  muse-bridge-extension/             <- extension Chrome cầu nối sang tab muse.ai (cho popup Chat Muse)
     manifest.json                    <- khai báo extension MV3 (quyền tối thiểu: tabs, storage)
     background.js                    <- cầu nối mạng tới server demo + huy hiệu trạng thái
     content.js                       <- chạy trên tab muse.ai: gõ prompt, chờ + trích câu trả lời
     popup.html / popup.js            <- popup xem trạng thái kết nối
   state/thread-<id luồng>.json       <- tiến độ của TỪNG luồng (tự sinh khi chạy, 1 file/luồng)
   state/last-api-raw-<id luồng>.json <- response gốc các lượt cào của từng luồng, mỗi từ khóa 1 mục (tự sinh, không chứa key/cookie)
-  state/muse-bridge.json            <- hàng đợi job + lịch sử chat Muse + câu hỏi mẫu tự thêm + form trả lời mặc định (tự sinh khi dùng tab Chat Bot)
+  state/muse-bridge.json            <- hàng đợi job + lịch sử chat Muse + câu hỏi mẫu tự thêm + form trả lời mặc định (tự sinh khi dùng popup Chat Muse)
   config.local.json                  <- apiKey + mảng threads (cookie/maxProducts từng luồng) + cài đặt cập nhật GitHub (repo/token) của BẠN (tự sinh khi bấm Lưu — KHÔNG có trong file zip, đừng chia sẻ)
   backup/                            <- bản sao lưu code cũ sau mỗi lần tự cập nhật (tự sinh, giữ tối đa 3 bản)
   HUONG-DAN.md                       <- file này
