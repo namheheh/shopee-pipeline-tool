@@ -6,4 +6,4 @@ echo Dang khoi dong Shopee Pipeline Demo...
 echo Mo trinh duyet vao: http://localhost:4893
 echo (Bam Ctrl+C de tat)
 node server.js
-pause
+if not %ERRORLEVEL%==0 pause

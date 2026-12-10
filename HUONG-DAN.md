@@ -55,6 +55,8 @@ Chạy hoàn toàn bằng Node.js thuần, **không cần cài thêm thư viện
 
 Muốn tắt: quay lại cửa sổ đang chạy server và bấm `Ctrl + C`.
 
+Nếu mở `start.bat` mà thấy báo **demo đang chạy sẵn** (server cũ vẫn còn chạy ở một cửa sổ console khác chưa đóng) thì không phải lỗi — cứ mở trình duyệt vào http://localhost:4893 dùng tiếp, cửa sổ vừa mở là bản thừa, đóng đi được. Muốn khởi động lại sạch thì đóng cửa sổ console cũ trước rồi mới chạy lại `start.bat`.
+
 ## Nhập API key + cookie (chỉ lưu trên máy của bạn)
 
 1. **API key:** dán key đối tác của bạn (dạng `v69_ptn_...`, do viet69.phmax.vn cấp) vào ô API key

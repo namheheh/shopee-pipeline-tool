@@ -3747,7 +3747,51 @@ server.on('error', function (e) {
     setTimeout(function () { server.listen(PORT, onServerListening); }, 500);
     return;
   }
+  if (e && e.code === 'EADDRINUSE') {
+    // Bản 2026.12.10-10: khởi động THƯỜNG mà trùng cổng — phần lớn là do
+    // server demo CŨ vẫn đang chạy (người dùng mở start.bat lần 2 mà cửa
+    // sổ console cũ chưa đóng). Thăm dò chính demo ở cổng này trước khi
+    // bỏ cuộc thay vì chết với thông điệp thô EADDRINUSE như trước.
+    handleListenPortBusy();
+    return;
+  }
   console.error('Không khởi động được server demo: ' + ((e && e.message) || e));
   process.exit(1);
 });
+
+// Thăm dò http://127.0.0.1:PORT/api/config (timeout ~1,5 giây):
+// - HTTP 200 + JSON có trường version -> cổng đang do CHÍNH demo này
+//   phục vụ (server cũ còn chạy): in thông điệp thân thiện (tiếng Việt
+//   không dấu, cùng phong cách start.bat) rồi thoát 0 — start.bat thấy
+//   mã 0 thì không pause, cửa sổ tự đóng, không ai tưởng tool hỏng.
+// - Thăm dò thất bại / không phải demo -> cổng bị chương trình KHÁC
+//   chiếm: báo dễ hiểu và thoát 1 như cũ. Mọi đường đều process.exit
+//   tường minh — không treo tiến trình.
+async function handleListenPortBusy() {
+  var isDemo = false;
+  try {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, 1500);
+    try {
+      var res = await fetch('http://127.0.0.1:' + PORT + '/api/config', { signal: ctrl.signal });
+      if (res.status === 200) {
+        var data = null;
+        try { data = await res.json(); } catch (e2) { data = null; }
+        if (data && typeof data.version === 'string' && data.version) isDemo = true;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (e) { isDemo = false; }
+  if (isDemo) {
+    console.log('');
+    console.log('Demo DANG CHAY SAN roi o http://localhost:' + PORT);
+    console.log('Mo trinh duyet vao dia chi do la dung tiep duoc.');
+    console.log('Cua so nay chi la ban mo thua (server cu van dang chay) - dong cua so nay di, khong sao ca.');
+    process.exit(0);
+  }
+  console.error('Cong ' + PORT + ' dang bi mot chuong trinh KHAC chiem dung, demo khong mo duoc.');
+  console.error('Hay dong chuong trinh do (hoac khoi dong lai may) roi chay lai start.bat.');
+  process.exit(1);
+}
 server.listen(PORT, onServerListening);
