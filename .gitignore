@@ -1,0 +1,10 @@
+# Bí mật & dữ liệu chạy trên máy người dùng — TUYỆT ĐỐI không commit
+config.local.json
+state/*
+!state/.gitkeep
+backup/
+.update-work/
+
+# Khác
+*.log
+node_modules/

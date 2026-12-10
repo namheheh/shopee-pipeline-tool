@@ -1,0 +1,2584 @@
+// ============================================================
+//  Shopee Pipeline Demo — server.js (Node.js thuần, không thư viện ngoài)
+//  Mô hình ĐA LUỒNG: mỗi "Luồng" là 1 phiên chạy ĐỘC LẬP gồm toàn bộ thông
+//  số riêng (cookie, maxProducts, từ khóa, ngưỡng lọc, số luồng check ảnh),
+//  tự chạy dây chuyền: cào -> lọc 3 tầng -> check ảnh -> tải file.
+//  Các luồng chạy ĐỒNG THỜI được; API key đối tác dùng CHUNG cho mọi luồng.
+//  2 file xuất cho TỪNG luồng: "đã lọc" 5 cột (ngay sau lọc) và "file cuối"
+//  6 cột kiểu tool Check Ảnh (sau check ảnh, chỉ SP đạt mức C).
+//  Chạy: node server.js  ->  mở http://localhost:4893
+//
+//  Tiến độ của TỪNG luồng được LƯU RA FILE RIÊNG (state/thread-<id>.json)
+//  sau từng công đoạn và sau TỪNG LINK check ảnh. Lỗi ở đâu thì DỪNG ở đó;
+//  bấm "Chạy tiếp" trong cụm luồng đó để đi tiếp từ đúng điểm dừng.
+// ============================================================
+'use strict';
+
+var http = require('http');
+var fs = require('fs');
+var path = require('path');
+var zlib = require('zlib');
+var childProcess = require('child_process');
+var XLSX = require('./xlsx-mini.js');
+
+var PORT = 4893;
+var ROOT = __dirname;
+var PUBLIC_DIR = path.join(ROOT, 'public');
+var STATE_DIR = path.join(ROOT, 'state');
+// URL API check ảnh — ghi đè bằng biến môi trường IMAGE_API_URL khi cần
+// test với mock cục bộ (cùng kiểu với PARTNER_API_BASE / SHOPEE_API_BASE).
+var IMAGE_API = process.env.IMAGE_API_URL || 'https://apicheckvideoshopee.videoshopee.com/api/shopee/batch-analyze-images';
+var CHECK_CONCURRENCY_DEFAULT = 5; // số luồng check ảnh mặc định — chọn được 1..20 trong từng cụm
+var CHECK_TIMEOUT_MS = 60000;
+var CHECK_ATTEMPTS = 2;
+var MAX_CONSECUTIVE_NET_FAIL = 5; // lỗi mạng liên tiếp nhiều lần -> coi là lỗi công đoạn, dừng để chạy tiếp sau
+
+// ------------------------- STATE CỦA 1 LUỒNG -------------------------
+
+function emptyState() {
+  return {
+    version: 1,
+    createdAt: null,
+    updatedAt: null,
+    startedAt: null,           // thời điểm BẮT ĐẦU phiên (đặt ở /api/run khi tạo phiên mới; giữ nguyên qua Dừng/Chạy tiếp và restart — chỉ Làm mới mới đặt lại)
+    finishedAt: null,          // thời điểm HOÀN TẤT phiên (đặt khi dây chuyền chạy xong thật)
+    input: null,               // { keywords:[], minSold, minCommission, productType, checkLimit, checkConcurrency, maxProducts }
+    hotKeywords: null,         // { fetchedAt, list:[{rank, query}] } — danh sách từ khóa hot Shopee SG đã lấy cho luồng này (lưu đĩa, F5/restart không mất)
+    stage: 'idle',             // idle | running | stopped | error | done
+    runningStage: null,        // crawl | filter | check
+    errorStage: null,
+    error: '',
+    crawl: {
+      done: false, perKeyword: {}, totalRaw: 0, products: [], apiInfo: null, note: '',
+      // Tiến độ cào TỪNG TỪ KHÓA (cập nhật + lưu đĩa sau mỗi từ khóa xong):
+      // perKeyword[kw] = { count, pages, done:true } cho từ khóa đã xong.
+      pagesFetched: 0,      // tổng số trang đã cào (cộng dồn summary.pages_fetched)
+      pagesReported: 0,     // số từ khóa mà API có báo pages_fetched
+      totalKeywords: 0,     // tổng số từ khóa của phiên (sau khi bỏ trùng)
+      currentIndex: 0,      // thứ tự (1-based) của từ khóa đang cào
+      currentKeyword: null, // từ khóa đang cào (null = không có từ nào đang dở)
+      startedAt: null       // thời điểm bắt đầu lượt cào hiện tại (cho dòng "Thời gian")
+    },
+    log: [],                   // nhật ký chạy của luồng: [{ at, msg }]
+    filter: { done: false, funnel: null, products: [] },
+    check: { done: false, results: {} },  // results[url] = { image_count, first_image, title, description, ok, error, ghi_chu, checkedAt }
+    finished: false
+  };
+}
+
+function stateFileFor(id) { return path.join(STATE_DIR, 'thread-' + id + '.json'); }
+function rawFileFor(id) { return path.join(STATE_DIR, 'last-api-raw-' + id + '.json'); }
+
+// ------------------------- CẤU HÌNH LOCAL (API key dùng chung + các luồng) -------------------------
+// File config.local.json nằm NGAY TRÊN MÁY CHẠY demo, chứa API key đối tác
+// (1 trường duy nhất, dùng chung) + mảng threads: mỗi phần tử là 1 cụm Luồng
+// { id, cookie, maxProducts }. File này TUYỆT ĐỐI không được đóng vào file
+// zip / chia sẻ cho người khác.
+
+var CONFIG_FILE = path.join(ROOT, 'config.local.json');
+// Địa chỉ API đối tác — ghi đè bằng biến môi trường PARTNER_API_BASE khi cần
+// (vd để test với mock server cục bộ). Mặc định là địa chỉ thật của đối tác.
+var PARTNER_API = (process.env.PARTNER_API_BASE || 'https://viet69.phmax.vn').replace(/\/+$/, '');
+var PARTNER_TIMEOUT_MS = Number(process.env.PARTNER_TIMEOUT_MS) || 600000; // cào sâu phía đối tác có thể mất vài phút
+// Địa chỉ Shopee (lấy TỪ KHÓA ĐANG HOT qua search_suggestion) — ghi đè bằng
+// biến môi trường SHOPEE_API_BASE khi cần test với mock cục bộ.
+var SHOPEE_API = (process.env.SHOPEE_API_BASE || 'https://shopee.sg').replace(/\/+$/, '');
+var SHOPEE_TIMEOUT_MS = Number(process.env.SHOPEE_TIMEOUT_MS) || 20000; // timeout lấy từ khóa hot từ Shopee
+var PARTNER_PROBE_TIMEOUT_MS = Number(process.env.PARTNER_PROBE_TIMEOUT_MS) || 120000; // timeout cho nút Kiểm tra cookie
+
+// ------------------------- TỰ CẬP NHẬT QUA GITHUB -------------------------
+// Địa chỉ GitHub API — ghi đè bằng biến môi trường GITHUB_API_BASE khi cần
+// test với mock cục bộ. Mặc định là địa chỉ thật của GitHub.
+var GITHUB_API = (process.env.GITHUB_API_BASE || 'https://api.github.com').replace(/\/+$/, '');
+var GITHUB_TIMEOUT_MS = Number(process.env.GITHUB_TIMEOUT_MS) || 60000; // timeout gọi GitHub API + tải gói cập nhật
+var VERSION_FILE = path.join(ROOT, 'VERSION');
+var BACKUP_DIR = path.join(ROOT, 'backup');
+var UPDATE_WORK_DIR = path.join(ROOT, '.update-work');
+// Chỉ các file/thư mục CODE này được thay khi cập nhật — config.local.json
+// và state/ TUYỆT ĐỐI không nằm trong danh sách này.
+var UPDATE_CODE_FILES = ['server.js', 'xlsx-mini.js', 'HUONG-DAN.md', 'start.bat', 'VERSION'];
+var UPDATE_CODE_DIRS = ['public', 'muse-bridge-extension'];
+var MAX_BACKUPS = 3;
+
+function readAppVersion() {
+  try {
+    var v = fs.readFileSync(VERSION_FILE, 'utf8').trim();
+    return v || '0';
+  } catch (e) { return '0'; }
+}
+var APP_VERSION = readAppVersion();
+var updateRuntime = { applying: false, lastCheckAt: null, lastCheck: null };
+var MAX_PRODUCTS_CHOICES = ['150', '300', '600', '1200', 'max'];
+
+function sanitizeId(id) {
+  id = String(id || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return id || null;
+}
+function genThreadId() {
+  return 't' + Date.now().toString(36) + Math.floor(Math.random() * 1e5).toString(36);
+}
+function validMaxProducts(v, fallback) {
+  return MAX_PRODUCTS_CHOICES.indexOf(String(v)) !== -1 ? String(v) : fallback;
+}
+
+// Đọc config — tương thích ngược các format cũ:
+//  - mới:   { apiKey, threads: [{ id, cookie, maxProducts }] }
+//  - trước: { apiKey, cookies: [...], maxProducts } -> mỗi cookie = 1 luồng
+//  - cũ:    { apiKey, cookie: "...", maxProducts }  -> 1 luồng duy nhất
+function loadConfig() {
+  var cfg = { apiKey: '', threads: [], githubRepo: '', githubToken: '', autoCheckUpdate: true };
+  try {
+    if (fs.existsSync(CONFIG_FILE)) {
+      var c = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+      cfg.apiKey = String(c.apiKey || '');
+      cfg.githubRepo = String(c.githubRepo || '');
+      cfg.githubToken = String(c.githubToken || '');
+      cfg.autoCheckUpdate = c.autoCheckUpdate !== false; // mặc định BẬT tự kiểm tra cập nhật khi mở web
+      var defMp = validMaxProducts(c.maxProducts, '150');
+      if (Array.isArray(c.threads) && c.threads.length) {
+        cfg.threads = c.threads.map(function (th, i) {
+          th = th || {};
+          return {
+            id: sanitizeId(th.id) || ('t' + (i + 1)),
+            cookie: String(th.cookie || ''),
+            maxProducts: validMaxProducts(th.maxProducts, defMp)
+          };
+        });
+      } else if (Array.isArray(c.cookies) && c.cookies.length) {
+        cfg.threads = c.cookies
+          .filter(function (s) { return String(s || '').trim(); })
+          .map(function (s, i) { return { id: 't' + (i + 1), cookie: String(s), maxProducts: defMp }; });
+      } else if (c.cookie) {
+        cfg.threads = [{ id: 't1', cookie: String(c.cookie), maxProducts: defMp }];
+      }
+    }
+  } catch (e) { console.error('Lỗi đọc config.local.json:', e.message); }
+  if (!cfg.threads.length) cfg.threads = [{ id: 't1', cookie: '', maxProducts: '150' }];
+  return cfg;
+}
+
+var localConfig = loadConfig();
+
+function saveConfig() {
+  // Ghi NGUYÊN TỬ: ghi file tạm rồi rename đè — đang ghi mà mất điện cũng
+  // không hỏng config (cùng cơ chế với saveThreadState).
+  try {
+    var tmp = CONFIG_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify({
+      apiKey: localConfig.apiKey,
+      githubRepo: localConfig.githubRepo || '',
+      githubToken: localConfig.githubToken || '',
+      autoCheckUpdate: localConfig.autoCheckUpdate !== false,
+      threads: localConfig.threads.map(function (th) {
+        return { id: th.id, cookie: th.cookie, maxProducts: th.maxProducts };
+      })
+    }, null, 1), 'utf8');
+    fs.renameSync(tmp, CONFIG_FILE);
+  } catch (e) { console.error('Lỗi lưu config.local.json:', e.message); }
+}
+
+function maskKey(k) {
+  k = String(k || '');
+  if (!k) return '';
+  if (k.length <= 12) return '••••••';
+  return k.slice(0, 8) + '…' + k.slice(-4);
+}
+
+// ------------------------- RUNTIME THEO LUỒNG -------------------------
+
+var threads = {};     // id -> { id, cookie, maxProducts, state, running, stopRequested, dead }
+var threadOrder = []; // thứ tự hiển thị các luồng
+
+function makeThread(cfgTh) {
+  return {
+    id: cfgTh.id,
+    cookie: cfgTh.cookie || '',
+    maxProducts: cfgTh.maxProducts || '150',
+    state: emptyState(),
+    running: false,
+    stopRequested: false,
+    dead: false
+  };
+}
+
+function saveThreadState(t) {
+  if (t.dead) return;
+  t.state.updatedAt = new Date().toISOString();
+  try {
+    var f = stateFileFor(t.id);
+    var tmp = f + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(t.state, null, 1), 'utf8');
+    fs.renameSync(tmp, f);
+  } catch (e) { console.error('Lỗi lưu state luồng ' + t.id + ':', e.message); }
+}
+
+function loadThreadState(t) {
+  try {
+    var f = stateFileFor(t.id);
+    if (fs.existsSync(f)) {
+      var s = JSON.parse(fs.readFileSync(f, 'utf8'));
+      if (s && s.version === 1) {
+        t.state = s;
+        if (t.state.startedAt === undefined) t.state.startedAt = null;   // state phiên cũ (bản trước) chưa có 2 trường này
+        if (t.state.finishedAt === undefined) t.state.finishedAt = null;
+        if (t.state.hotKeywords === undefined) t.state.hotKeywords = null; // state cũ chưa có danh sách từ khóa hot
+        if (!Array.isArray(t.state.log)) t.state.log = [];
+        if (t.state.crawl && t.state.crawl.apiInfo === undefined) t.state.crawl.apiInfo = null;
+        // Chuẩn hoá các trường tiến độ cào từng từ khóa cho state format cũ
+        if (t.state.crawl) {
+          var cr0 = t.state.crawl;
+          if (typeof cr0.pagesFetched !== 'number') cr0.pagesFetched = 0;
+          if (typeof cr0.pagesReported !== 'number') cr0.pagesReported = 0;
+          if (typeof cr0.totalKeywords !== 'number') cr0.totalKeywords = 0;
+          if (typeof cr0.currentIndex !== 'number') cr0.currentIndex = 0;
+          if (cr0.currentKeyword === undefined) cr0.currentKeyword = null;
+          if (cr0.startedAt === undefined) cr0.startedAt = null;
+          if (!cr0.perKeyword || typeof cr0.perKeyword !== 'object') cr0.perKeyword = {};
+        }
+        // Nếu server bị tắt giữa lúc đang chạy: đánh dấu là "stopped" để chạy tiếp được
+        if (t.state.stage === 'running') t.state.stage = 'stopped';
+        return true;
+      }
+    }
+  } catch (e) { console.error('Lỗi đọc state luồng ' + t.id + ':', e.message); }
+  return false;
+}
+
+function initThreads() {
+  localConfig.threads.forEach(function (cfgTh) {
+    var t = makeThread(cfgTh);
+    threads[t.id] = t;
+    threadOrder.push(t.id);
+    loadThreadState(t);
+  });
+  // Di trú state format cũ (1 phiên duy nhất: state/run-state.json) -> luồng đầu tiên
+  var legacy = path.join(STATE_DIR, 'run-state.json');
+  var first = threads[threadOrder[0]];
+  if (first && fs.existsSync(legacy) && !fs.existsSync(stateFileFor(first.id))) {
+    try {
+      fs.renameSync(legacy, stateFileFor(first.id));
+      loadThreadState(first);
+    } catch (e) { console.error('Lỗi di trú state cũ:', e.message); }
+  }
+}
+
+// Áp dụng danh sách luồng ĐẦY ĐỦ từ giao diện (theo đúng thứ tự hiển thị):
+// luồng mới -> tạo runtime; luồng bị xóa -> dừng, xóa state + file raw.
+function applyConfigThreads(list) {
+  var newOrder = [];
+  var seen = {};
+  list.forEach(function (cfgTh) {
+    var t = threads[cfgTh.id];
+    if (!t) {
+      t = makeThread(cfgTh);
+      threads[t.id] = t;
+      loadThreadState(t);
+    } else {
+      t.cookie = cfgTh.cookie;
+      t.maxProducts = cfgTh.maxProducts;
+    }
+    newOrder.push(t.id);
+    seen[t.id] = true;
+  });
+  Object.keys(threads).forEach(function (id) {
+    if (!seen[id]) {
+      var t = threads[id];
+      t.stopRequested = true;
+      t.dead = true;
+      delete threads[id];
+      try { if (fs.existsSync(stateFileFor(id))) fs.unlinkSync(stateFileFor(id)); } catch (e) {}
+      try { if (fs.existsSync(rawFileFor(id))) fs.unlinkSync(rawFileFor(id)); } catch (e) {}
+    }
+  });
+  threadOrder = newOrder;
+  localConfig.threads = list.map(function (cfgTh) {
+    return { id: cfgTh.id, cookie: cfgTh.cookie, maxProducts: cfgTh.maxProducts };
+  });
+}
+
+function findThread(id) {
+  id = sanitizeId(id);
+  return id ? (threads[id] || null) : null;
+}
+
+function addLog(t, msg) {
+  t.state.log.push({ at: new Date().toISOString(), msg: String(msg) });
+  if (t.state.log.length > 300) t.state.log = t.state.log.slice(-300);
+}
+
+// Tổng thời gian chạy phiên, format dễ đọc kiểu Việt:
+// < 60 giây -> "X giây"; < 60 phút -> "X phút Y giây"; >= 1 giờ -> "X giờ Y phút".
+function fmtDurationVi(ms) {
+  if (!isFinite(ms) || ms < 0) ms = 0;
+  var s = Math.floor(ms / 1000);
+  if (s < 60) return s + ' giây';
+  var m = Math.floor(s / 60);
+  if (m < 60) return m + ' phút ' + (s % 60) + ' giây';
+  return Math.floor(m / 60) + ' giờ ' + (m % 60) + ' phút';
+}
+
+// ------------------------- ÁNH XẠ DỮ LIỆU API -> 5 CỘT CHUẨN -------------------------
+// Format response thật của API đối tác ĐÃ được kiểm chứng bằng file response
+// thật (219 SP, từ khóa "bag") — mapping dưới đây viết theo đúng format đó.
+// Vẫn giữ: lưu nguyên văn response vào state/last-api-raw-<luồng>.json, và
+// BÁO RÕ trường chuẩn nào bị thiếu nếu API đổi format — tuyệt đối không tự
+// điền số 0 giả cho trường thiếu (ngoại lệ duy nhất: SP không có hoa hồng
+// thì commission_amount = 0 theo đúng nghĩa, kèm ghi chú "không có hoa hồng").
+
+function pickField(obj, names) {
+  if (!obj || typeof obj !== 'object') return undefined;
+  for (var i = 0; i < names.length; i++) {
+    var v = obj[names[i]];
+    if (v !== undefined && v !== null && v !== '') return v;
+  }
+  return undefined;
+}
+
+// Tìm trường ở cấp 1, không thấy thì tìm trong các object lồng 1 cấp
+function deepPick(obj, names) {
+  var v = pickField(obj, names);
+  if (v !== undefined) return v;
+  if (!obj || typeof obj !== 'object') return undefined;
+  var ks = Object.keys(obj);
+  for (var i = 0; i < ks.length; i++) {
+    var val = obj[ks[i]];
+    if (val && typeof val === 'object' && !Array.isArray(val)) {
+      var v2 = pickField(val, names);
+      if (v2 !== undefined) return v2;
+    }
+  }
+  return undefined;
+}
+
+function toNum(v) {
+  if (v === undefined || v === null || v === '') return null;
+  if (typeof v === 'string') {
+    v = v.replace(/[^0-9.\-]/g, ''); // "16%" -> 16, "1,234" -> 1234
+    if (v === '' || v === '-' || v === '.') return null;
+  }
+  var n = Number(v);
+  return isNaN(n) ? null : n;
+}
+
+function findProductArray(data, depth) {
+  depth = depth || 0;
+  if (Array.isArray(data)) return data;
+  if (!data || typeof data !== 'object' || depth > 3) return null;
+  var keys = ['products', 'items', 'data', 'results', 'list', 'product_list', 'search_result', 'searchResult', 'rows'];
+  for (var i = 0; i < keys.length; i++) {
+    var v = data[keys[i]];
+    if (Array.isArray(v)) return v;
+    if (v && typeof v === 'object') {
+      var inner = findProductArray(v, depth + 1);
+      if (inner) return inner;
+    }
+  }
+  var ks = Object.keys(data);
+  for (var j = 0; j < ks.length; j++) {
+    var val = data[ks[j]];
+    if (Array.isArray(val) && val.length && val[0] && typeof val[0] === 'object') return val;
+  }
+  return null;
+}
+
+// Map 1 sản phẩm thô của API về đúng 5 cột chuẩn — theo FORMAT THẬT đã kiểm
+// chứng và quyết định của người dùng:
+//   name              <- name
+//   url               <- product_link (thiếu thì dựng từ shop_id/item_id)
+//   historical_sold   <- sold   (số lũy kế; KHÔNG dùng monthly_sold)
+//   product_type      <- suy từ shop_location: "SG" -> Nội địa, còn lại -> CB
+//   commission_amount <- price x commission.seller_commission_rate / 100
+//                        (hoa hồng THỰC NHẬN — chỉ phần % của shop trả)
+function mapApiProduct(raw) {
+  var missing = [];
+
+  var name = deepPick(raw, ['name', 'title', 'product_name', 'item_name']);
+  name = (name === undefined) ? '' : String(name);
+  if (!name) missing.push('name');
+
+  var shopId = deepPick(raw, ['shop_id', 'shopid', 'shopId']);
+  var itemId = deepPick(raw, ['item_id', 'itemid', 'itemId']);
+  var url = deepPick(raw, ['product_link', 'url', 'product_url', 'link', 'affiliate_link', 'long_link']);
+  url = (url === undefined) ? '' : String(url);
+  if ((!url || url.indexOf('shopee') === -1) && shopId !== undefined && itemId !== undefined) {
+    url = 'https://shopee.sg/product/' + shopId + '/' + itemId;
+  }
+  if (!url) missing.push('url');
+
+  var sold = toNum(deepPick(raw, ['sold', 'historical_sold', 'historicalSold', 'total_sold', 'sold_count']));
+  if (sold === null) missing.push('historical_sold');
+
+  var productType = '';
+  var ptype = deepPick(raw, ['product_type', 'productType']);
+  if (ptype !== undefined && String(ptype).trim()) productType = String(ptype);
+  if (!productType) {
+    var cb = deepPick(raw, ['cb_option', 'cbOption', 'is_cb', 'cross_border', 'is_cross_border']);
+    if (cb !== undefined) {
+      var cbNum = (cb === true) ? 1 : (cb === false ? 0 : Number(cb));
+      if (cbNum === 1) productType = 'Ngoài nước (CB)';
+      else if (cbNum === 0) productType = 'Nội địa';
+    }
+  }
+  if (!productType) {
+    var loc = deepPick(raw, ['shop_location', 'shopLocation', 'location']);
+    if (loc !== undefined && String(loc).trim()) {
+      productType = (String(loc).trim().toUpperCase() === 'SG') ? 'Nội địa' : 'Ngoài nước (CB)';
+    }
+  }
+  if (!productType) missing.push('product_type');
+
+  var commObj = (raw && raw.commission && typeof raw.commission === 'object') ? raw.commission : null;
+  var offerLink = '';
+  var commAmt = null;
+  var commNote = '';
+  if (commObj && commObj.offer_link) offerLink = String(commObj.offer_link);
+  if (!commObj || commObj.checked === false || commObj.has_commission === false) {
+    commAmt = 0;
+    commNote = 'không có hoa hồng';
+  } else {
+    var rate = toNum(commObj.seller_commission_rate);
+    var price = toNum(deepPick(raw, ['price', 'price_min', 'current_price', 'sale_price']));
+    if (rate !== null && price !== null) {
+      commAmt = Math.round(price * rate) / 100; // price*rate/100, làm tròn 2 số lẻ
+      if (commAmt === 0) commNote = 'không có hoa hồng';
+    } else {
+      missing.push('commission_amount');
+    }
+  }
+
+  return {
+    product: {
+      name: name, url: url, historical_sold: sold,
+      product_type: productType, commission_amount: commAmt,
+      offer_link: offerLink,
+      _missing: missing, _commNote: commNote
+    },
+    missing: missing
+  };
+}
+
+// ------------------------- PHÂN LOẠI LỖI API ĐỐI TÁC -------------------------
+
+function stageError(msg, type) {
+  var e = new Error(msg);
+  e.isStageError = true;
+  e.errType = type || 'unknown';
+  return e;
+}
+
+function threadLabel(t) {
+  var i = threadOrder.indexOf(t.id);
+  return 'Luồng ' + (i >= 0 ? (i + 1) : '?');
+}
+
+function shortMsg(s, n) {
+  s = String(s === undefined || s === null ? '' : s).replace(/\s+/g, ' ').trim();
+  n = n || 200;
+  return s.length > n ? s.slice(0, n) + '…' : s;
+}
+
+// Lỗi key dùng CHUNG cho mọi luồng -> banner đỏ toàn trang (lưu trong RAM,
+// tự hết khi kiểm tra key thành công hoặc có 1 lượt cào thành công).
+var keyAlert = null;
+function setKeyAlert(msg) { keyAlert = { message: msg, at: new Date().toISOString() }; }
+function clearKeyAlert() { keyAlert = null; }
+
+// Phân loại lỗi từ tín hiệu thật của API đối tác. Trả { type, message } với
+// type: 'cookie' | 'key' | 'quota' | 'network' | 'unknown' — hoặc null nếu
+// KHÔNG phải lỗi. o = { httpStatus, data, rawText, listLen, netError }
+function classifyPartnerError(t, o) {
+  var label = threadLabel(t);
+  if (o.netError) {
+    return {
+      type: 'network',
+      message: 'Không gọi được API đối tác (mạng hoặc máy chủ của họ): ' + shortMsg(o.netError, 120) +
+        ' — ' + label + ' đã dừng ở khâu cào, tiến độ đã lưu. Thử bấm "Chạy tiếp" sau ít phút.'
+    };
+  }
+  var status = o.httpStatus || 0;
+  var data = (o.data && typeof o.data === 'object') ? o.data : null;
+  var apiMsg = data ? (data.message || data.error || '') : '';
+  var summary = (data && data.summary && typeof data.summary === 'object') ? data.summary : null;
+  var low = String(apiMsg || '').toLowerCase();
+
+  // 1) API key sai / hết hạn (dùng chung -> còn hiện banner toàn trang)
+  if (status === 401 || status === 403) {
+    return {
+      type: 'key',
+      message: 'API key không hợp lệ hoặc đã hết hạn (API đối tác trả HTTP ' + status +
+        (apiMsg ? ': ' + shortMsg(apiMsg, 120) : '') +
+        '). Key dùng chung cho mọi luồng — kiểm tra lại key ở mục 1, bấm Lưu cấu hình rồi bấm "Chạy tiếp" trong ' + label + '.'
+    };
+  }
+  // 2) Hết hạn mức / quota
+  if (/quota|hạn mức|limit|credits|exceeded|hết lượt|out of/.test(low)) {
+    return {
+      type: 'quota',
+      message: 'Đã hết hạn mức cào của gói hôm nay (API đối tác báo: ' + shortMsg(apiMsg, 140) +
+        '). ' + label + ' đã dừng ở khâu cào. Đợi qua ngày mới hoặc nâng gói rồi bấm "Chạy tiếp".'
+    };
+  }
+  // 3) Cookie hết hạn / không hợp lệ
+  var cookieSignal =
+    /cookie|login|đăng nhập|session|unauthor|token expired|invalid cookie/.test(low) ||
+    (summary && summary.cookies_loaded === 0) ||
+    (summary && Number(summary.blocked_attempts) > 0 && o.listLen === 0);
+  if (cookieSignal) {
+    var detail = '';
+    if (summary) {
+      detail = ' (API nạp được ' + (summary.cookies_loaded == null ? '?' : summary.cookies_loaded) +
+        ' cookie, blocked_attempts=' + (summary.blocked_attempts == null ? '?' : summary.blocked_attempts) + ')';
+    }
+    return {
+      type: 'cookie',
+      message: 'Cookie của ' + label + ' đã hết hạn hoặc không hợp lệ' + detail +
+        (apiMsg ? ' — API báo: ' + shortMsg(apiMsg, 120) : '') +
+        '. Đăng nhập lại Shopee trên trình duyệt, lấy cookie mới dán vào ' + label +
+        ' rồi bấm "Chạy tiếp". Các luồng khác không bị ảnh hưởng.'
+    };
+  }
+  // 4) Lỗi còn lại: hiện NGUYÊN thông điệp gốc của API + HTTP status
+  if (status >= 400 || (data && data.success === false)) {
+    return {
+      type: 'unknown',
+      message: 'API đối tác trả lỗi HTTP ' + status +
+        (apiMsg ? ': ' + shortMsg(apiMsg, 200) : (o.rawText ? ': ' + shortMsg(o.rawText, 200) : '')) +
+        '. ' + label + ' đã dừng ở khâu cào, tiến độ đã lưu — xử lý xong thì bấm "Chạy tiếp".'
+    };
+  }
+  return null;
+}
+
+// Tách chuỗi cookie của 1 luồng thành mảng các dòng "cookie | proxy"
+function threadCookies(t) {
+  var out = [];
+  String(t.cookie || '').split(/\r?\n/).forEach(function (s) {
+    s = s.trim();
+    if (s) out.push(s);
+  });
+  return out;
+}
+
+// Gọi POST /api/partner/search-products 1 lần. Trả { httpStatus, data, rawText }
+// hoặc ném lỗi mạng/timeout (AbortError) để nơi gọi phân loại.
+async function callSearchProducts(apiKey, payload, timeoutMs) {
+  var ctrl = new AbortController();
+  var timer = setTimeout(function () { ctrl.abort(); }, timeoutMs || PARTNER_TIMEOUT_MS);
+  try {
+    var res = await fetch(PARTNER_API + '/api/partner/search-products', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'X-API-Key': apiKey },
+      body: JSON.stringify(payload),
+      signal: ctrl.signal
+    });
+    var rawText = await res.text();
+    var data = null;
+    try { data = JSON.parse(rawText); } catch (e) { data = null; }
+    return { httpStatus: res.status, data: data, rawText: rawText };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ------------------------- CÔNG ĐOẠN 1: CÀO (theo luồng) -------------------------
+
+// Cào LẦN LƯỢT TỪNG TỪ KHÓA MỘT (mỗi từ khóa 1 request riêng) để:
+//  - UI hiện được tiến độ thật: đang cào từ khóa thứ mấy, đã lấy bao nhiêu
+//    SP, đã cào bao nhiêu trang (giống các tool mẫu của người dùng);
+//  - sau MỖI từ khóa xong là cộng dồn + LƯU ĐĨA NGAY — lỗi/tắt máy ở từ
+//    khóa thứ k thì Chạy tiếp chỉ cào tiếp từ từ khóa k, KHÔNG cào lại
+//    các từ khóa đã xong (perKeyword[kw].done === true).
+async function stageCrawlApi(t) {
+  var state = t.state;
+  var apiKey = String(localConfig.apiKey || '').trim();
+  if (!apiKey) {
+    throw stageError('CHƯA NHẬP API KEY đối tác. Hãy nhập API key ở mục "1) Kết nối API đối tác", bấm Lưu cấu hình, rồi bấm "Chạy tiếp" trong ' + threadLabel(t) + '.', 'key');
+  }
+  var cookies = threadCookies(t);
+  if (!cookies.length) {
+    throw stageError('CHƯA DÁN COOKIE Shopee cho ' + threadLabel(t) + '. Hãy dán cookie vào cụm ' + threadLabel(t) + ', bấm Lưu cấu hình, rồi bấm "Chạy tiếp".', 'cookie');
+  }
+  var mpRaw = String(state.input.maxProducts || t.maxProducts || '150');
+  var maxProducts = (mpRaw === 'max') ? 'max' : (Number(mpRaw) || 150);
+
+  // Danh sách từ khóa của phiên — bỏ trùng, giữ thứ tự nhập
+  var keywords = [], kwSeen = {};
+  (state.input.keywords || []).slice(0, 20).forEach(function (kw) {
+    if (!kwSeen[kw]) { kwSeen[kw] = true; keywords.push(kw); }
+  });
+
+  // ---- Chuẩn hoá bộ tích lũy cào (tương thích state cũ / phiên chạy tiếp) ----
+  var cr = state.crawl;
+  if (!cr.perKeyword || typeof cr.perKeyword !== 'object') cr.perKeyword = {};
+  if (!Array.isArray(cr.products)) cr.products = [];
+  if (typeof cr.totalRaw !== 'number') cr.totalRaw = 0;
+  if (typeof cr.pagesFetched !== 'number') cr.pagesFetched = 0;
+  if (typeof cr.pagesReported !== 'number') cr.pagesReported = 0;
+  cr.totalKeywords = keywords.length;
+  cr.startedAt = new Date().toISOString();
+  if (!cr._acc || typeof cr._acc !== 'object') {
+    cr._acc = { fieldsSeen: {}, missingUnion: {}, noUrl: 0, noComm: 0, threadsUsed: null, cookiesLoaded: null, httpStatus: null };
+  }
+  var acc = cr._acc;
+  var seen = {};
+  cr.products.forEach(function (p) { if (p && p.url) seen[p.url] = true; });
+  var doneCount = 0;
+  keywords.forEach(function (kw) { if (cr.perKeyword[kw] && cr.perKeyword[kw].done) doneCount++; });
+
+  // Response gốc: tích lũy theo từng từ khóa vào cùng 1 file của luồng.
+  // Phiên mới tinh (chưa có từ khóa nào xong, chưa có SP) -> bắt đầu file mới;
+  // phiên chạy tiếp -> đọc lại file cũ để nối tiếp.
+  var rawResponses = [];
+  if (doneCount > 0 || cr.products.length > 0) {
+    try {
+      var oldRaw = JSON.parse(fs.readFileSync(rawFileFor(t.id), 'utf8'));
+      if (oldRaw && Array.isArray(oldRaw.responses)) rawResponses = oldRaw.responses;
+    } catch (e) { rawResponses = []; }
+  }
+  function saveRawFile() {
+    try {
+      fs.writeFileSync(rawFileFor(t.id), JSON.stringify({
+        at: new Date().toISOString(), mode: 'per-keyword', maxProducts: maxProducts,
+        responses: rawResponses
+      }, null, 1), 'utf8');
+    } catch (e) { console.error('Lỗi lưu last-api-raw:', e.message); }
+  }
+  function refreshApiInfo(httpStatus) {
+    cr.apiInfo = {
+      at: new Date().toISOString(), httpStatus: httpStatus,
+      rawCount: cr.totalRaw, keptCount: cr.products.length, noUrl: acc.noUrl,
+      fieldsSeen: Object.keys(acc.fieldsSeen).sort(),
+      missingFields: Object.keys(acc.missingUnion),
+      threadsUsed: acc.threadsUsed,
+      cookiesLoaded: acc.cookiesLoaded,
+      pagesFetched: cr.pagesFetched,
+      rawFile: 'state/last-api-raw-' + t.id + '.json'
+    };
+  }
+
+  if (doneCount === 0) {
+    addLog(t, 'Đã nạp ' + cookies.length + ' cookie = tối đa ' + cookies.length + ' luồng cào song song.');
+    addLog(t, 'Cào THẬT qua API đối tác: ' + keywords.length + ' từ khóa — gọi LẦN LƯỢT từng từ khóa một (maxProducts=' + maxProducts + '/từ khóa, sortBy=sales, checkCommission=true). Xong từ khóa nào lưu đĩa ngay từ khóa đó.');
+  } else {
+    addLog(t, 'Chạy tiếp khâu cào: đã xong ' + doneCount + '/' + keywords.length + ' từ khóa từ trước — chỉ cào tiếp các từ khóa còn lại, không cào lại.');
+  }
+  saveThreadState(t);
+
+  for (var ki = 0; ki < keywords.length; ki++) {
+    var kw = keywords[ki];
+    if (cr.perKeyword[kw] && cr.perKeyword[kw].done) continue; // đã xong — không cào lại
+    if (t.stopRequested) throw { stopped: true };
+    cr.currentIndex = ki + 1;
+    cr.currentKeyword = kw;
+    saveThreadState(t);
+
+    var kwCtx = ' (lỗi khi cào từ khóa "' + kw + '" — từ khóa ' + (ki + 1) + '/' + keywords.length +
+      '. Các từ khóa trước đã cào xong và đã lưu đĩa; bấm "Chạy tiếp" để cào tiếp từ từ khóa này.)';
+    var r;
+    try {
+      r = await callSearchProducts(apiKey, {
+        country: 'sg',
+        keywords: [kw],
+        cookies: cookies,
+        maxProducts: maxProducts,
+        sortBy: 'sales',
+        checkCommission: true,
+        onlyWithCommission: false
+      }, PARTNER_TIMEOUT_MS);
+    } catch (e) {
+      var netMsg = (e && e.name === 'AbortError')
+        ? 'quá thời gian chờ — API đối tác không phản hồi (timeout ' +
+          (PARTNER_TIMEOUT_MS >= 60000 ? Math.round(PARTNER_TIMEOUT_MS / 60000) + ' phút' : Math.round(PARTNER_TIMEOUT_MS / 1000) + ' giây') + ')'
+        : ((e && e.message) || String(e));
+      var ce0 = classifyPartnerError(t, { netError: netMsg });
+      addLog(t, '✘ Lỗi khâu cào [' + ce0.type + '] ở từ khóa "' + kw + '": ' + ce0.message);
+      throw stageError(ce0.message + kwCtx, ce0.type);
+    }
+    var httpStatus = r.httpStatus, data = r.data, rawText = r.rawText;
+
+    // Lưu NGUYÊN VĂN response của từ khóa này (chỉ chứa phần API TRẢ VỀ —
+    // không chứa API key, không chứa cookie).
+    rawResponses = rawResponses.filter(function (x) { return x.keyword !== kw; });
+    rawResponses.push({
+      keyword: kw, httpStatus: httpStatus, at: new Date().toISOString(),
+      response: (data !== null ? data : rawText.slice(0, 5000))
+    });
+    saveRawFile();
+
+    if (data === null) {
+      var msgNull = 'API đối tác trả HTTP ' + httpStatus + ' nhưng dữ liệu không đọc được (không phải JSON): ' +
+        shortMsg(rawText, 160) + '. Response gốc đã lưu ở state/last-api-raw-' + t.id + '.json.';
+      addLog(t, '✘ Lỗi khâu cào [unknown] ở từ khóa "' + kw + '": ' + msgNull);
+      throw stageError(msgNull + kwCtx, 'unknown');
+    }
+
+    var list = findProductArray(data);
+    var ce = classifyPartnerError(t, {
+      httpStatus: httpStatus, data: data, rawText: rawText,
+      listLen: list ? list.length : 0
+    });
+    if (ce) {
+      if (ce.type === 'key') setKeyAlert(ce.message);
+      addLog(t, '✘ Lỗi khâu cào [' + ce.type + '] ở từ khóa "' + kw + '": ' + ce.message);
+      throw stageError(ce.message + kwCtx, ce.type);
+    }
+    if (!list) {
+      var msgFmt = 'API trả về HTTP ' + httpStatus + ' nhưng KHÔNG tìm thấy danh sách sản phẩm trong response. Response gốc đã lưu ở state/last-api-raw-' + t.id + '.json — hãy gửi file đó lại để đối chiếu format thật của API.';
+      addLog(t, '✘ Lỗi khâu cào [unknown] ở từ khóa "' + kw + '": ' + msgFmt);
+      throw stageError(msgFmt + kwCtx, 'unknown');
+    }
+    clearKeyAlert(); // có 1 lượt cào thành công -> key chắc chắn còn dùng được
+
+    // Gộp SP của từ khóa này vào bộ tích lũy (khử trùng theo url như cũ)
+    var added = 0;
+    list.forEach(function (raw) {
+      if (!raw || typeof raw !== 'object') return;
+      Object.keys(raw).forEach(function (k) { acc.fieldsSeen[k] = true; });
+      var m = mapApiProduct(raw);
+      m.missing.forEach(function (f) { acc.missingUnion[f] = true; });
+      if (m.product._commNote === 'không có hoa hồng') acc.noComm++;
+      if (!m.product.url) { acc.noUrl++; return; }
+      if (!seen[m.product.url]) { seen[m.product.url] = true; cr.products.push(m.product); added++; }
+    });
+    var apiSummary = (data.summary && typeof data.summary === 'object') ? data.summary : null;
+    var kwPages = (apiSummary && typeof apiSummary.pages_fetched === 'number') ? apiSummary.pages_fetched
+      : (apiSummary && apiSummary.pages_fetched != null && !isNaN(Number(apiSummary.pages_fetched)) ? Number(apiSummary.pages_fetched) : null);
+    if (apiSummary) {
+      if (apiSummary.threads_used !== undefined && apiSummary.threads_used !== null) acc.threadsUsed = apiSummary.threads_used;
+      if (apiSummary.cookies_loaded !== undefined && apiSummary.cookies_loaded !== null) acc.cookiesLoaded = apiSummary.cookies_loaded;
+    }
+    cr.totalRaw += list.length;
+    if (kwPages !== null) { cr.pagesFetched += kwPages; cr.pagesReported++; }
+    cr.perKeyword[kw] = { count: list.length, pages: kwPages, done: true };
+    acc.httpStatus = httpStatus;
+    refreshApiInfo(httpStatus);
+    addLog(t, 'Từ khóa "' + kw + '": +' + added + ' SP (' + (kwPages === null ? '?' : kwPages) + ' trang)' +
+      (list.length !== added ? ' — API trả ' + list.length + ' SP, đã trùng/bỏ ' + (list.length - added) + ' SP' : '') +
+      '. Tổng đã lấy: ' + cr.products.length + ' SP, ' + cr.pagesFetched + ' trang.');
+    cr.currentKeyword = null;
+    saveThreadState(t);
+  }
+
+  // ---- Mọi từ khóa đã xong -> chốt khâu cào + nhật ký tổng kết như trước ----
+  cr.done = true;
+  cr.currentKeyword = null;
+  cr.currentIndex = keywords.length;
+  cr.note = 'Cào qua API đối tác — lần lượt từng từ khóa (mỗi từ khóa 1 lượt gọi, xong từ nào lưu ngay từ đó).';
+  refreshApiInfo(acc.httpStatus);
+  var missingFields = Object.keys(acc.missingUnion);
+  addLog(t, 'Cào xong ' + keywords.length + ' từ khóa: API trả tổng ' + cr.totalRaw + ' sản phẩm thô (' + cr.pagesFetched + ' trang) → giữ ' + cr.products.length + ' sau khử trùng theo url' + (acc.noUrl ? ' (bỏ ' + acc.noUrl + ' SP không dựng được url)' : '') + '.');
+  if (acc.threadsUsed !== null && acc.threadsUsed !== undefined) {
+    addLog(t, 'API đối tác báo: đã dùng ' + acc.threadsUsed + ' luồng cào' +
+      (acc.cookiesLoaded !== null && acc.cookiesLoaded !== undefined ? ' (nạp thành công ' + acc.cookiesLoaded + ' cookie)' : '') +
+      ' — đã gửi ' + cookies.length + ' cookie.');
+  }
+  if (missingFields.length) {
+    addLog(t, '⚠ API THIẾU trường chuẩn: ' + missingFields.join(', ') + ' — SP thiếu trường nào sẽ KHÔNG qua được tầng lọc của trường đó (không tự điền 0). Response gốc: state/last-api-raw-' + t.id + '.json.');
+  } else {
+    addLog(t, 'API trả đủ 5/5 trường chuẩn: name, url, historical_sold, product_type, commission_amount.');
+  }
+  addLog(t, 'Ánh xạ theo format thật của API: historical_sold ← "sold" (lũy kế), product_type ← shop_location ("SG" = Nội địa, còn lại = Ngoài nước (CB)), commission_amount = giá × seller_commission_rate/100 (hoa hồng thực nhận — chỉ phần shop trả).');
+  if (acc.noComm) addLog(t, 'Lưu ý: ' + acc.noComm + ' SP không có hoa hồng → commission_amount = 0 (ghi chú trong bảng kết quả).');
+  saveThreadState(t);
+}
+
+// ------------------------- CÔNG ĐOẠN 2: LỌC 3 TẦNG (AND, đúng thứ tự) -------------------------
+
+function stageFilter(t) {
+  var state = t.state;
+  var minSold = Number(state.input.minSold) || 0;
+  var minComm = Number(state.input.minCommission) || 0;
+  var type = state.input.productType || 'Cả hai';
+  var all = state.crawl.products;
+  // SP THIẾU dữ liệu (null) ở trường nào thì KHÔNG qua được tầng lọc của trường
+  // đó — tuyệt đối không coi null là 0 rồi cho qua/chặn lặng lẽ.
+  var missingSold = 0, missingComm = 0, missingType = 0;
+  all.forEach(function (p) { if (p.historical_sold === null || p.historical_sold === undefined) missingSold++; });
+  var afterSold = all.filter(function (p) {
+    return p.historical_sold !== null && p.historical_sold !== undefined && Number(p.historical_sold) >= minSold;
+  });
+  afterSold.forEach(function (p) { if (p.commission_amount === null || p.commission_amount === undefined) missingComm++; });
+  var afterComm = afterSold.filter(function (p) {
+    return p.commission_amount !== null && p.commission_amount !== undefined && Number(p.commission_amount) >= minComm;
+  });
+  afterComm.forEach(function (p) { if (!p.product_type) missingType++; });
+  var afterType = afterComm.filter(function (p) {
+    return type === 'Cả hai' || p.product_type === type;
+  });
+  state.filter = {
+    done: true,
+    funnel: {
+      total: all.length,
+      afterSold: afterSold.length,
+      afterComm: afterComm.length,
+      afterType: afterType.length,
+      missingSold: missingSold,
+      missingComm: missingComm,
+      missingType: missingType
+    },
+    products: afterType
+  };
+  if (missingSold) addLog(t, 'Lọc: ' + missingSold + ' SP THIẾU historical_sold → không qua tầng 1 (nguồn dữ liệu không trả trường này).');
+  if (missingComm) addLog(t, 'Lọc: ' + missingComm + ' SP THIẾU commission_amount → không qua tầng 2.');
+  if (missingType && type !== 'Cả hai') addLog(t, 'Lọc: ' + missingType + ' SP THIẾU product_type → không qua tầng 3.');
+  saveThreadState(t);
+}
+
+// ------------------------- CÔNG ĐOẠN 3: CHECK ẢNH (API thật) -------------------------
+
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+async function checkOne(url) {
+  var lastErr = '';
+  for (var attempt = 1; attempt <= CHECK_ATTEMPTS; attempt++) {
+    try {
+      var ctrl = new AbortController();
+      var timer = setTimeout(function () { ctrl.abort(); }, CHECK_TIMEOUT_MS);
+      var res = await fetch(IMAGE_API, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ urls: [url], cookie: '', delay: 0.3 }),
+        signal: ctrl.signal
+      });
+      clearTimeout(timer);
+      if (res.status === 400) {
+        return { ok: false, network: false, error: 'URL không hợp lệ (HTTP 400)' };
+      }
+      var data = null;
+      try { data = await res.json(); } catch (e) { data = null; }
+      if (data) {
+        var r = Array.isArray(data.results) ? data.results[0] : null;
+        if (r && r.success) {
+          var imgs = Array.isArray(r.product_images) ? r.product_images.map(function (v) {
+            return v && (typeof v === 'string' ? v : (v.url || v.image || ''));
+          }).filter(Boolean) : [];
+          return {
+            ok: true, network: false,
+            image_count: Number(r.images_count) || imgs.length || 0,
+            first_image: imgs[0] || '',
+            title: r.product_name || '',
+            description: r.product_description || ''
+          };
+        }
+        if (r && !r.success) {
+          return { ok: false, network: false, error: r.error || data.error || 'API báo link lỗi' };
+        }
+        lastErr = data.error || data.message || 'API không trả kết quả';
+      } else {
+        lastErr = 'API trả về dữ liệu không đọc được (HTTP ' + res.status + ')';
+      }
+    } catch (e) {
+      lastErr = 'Lỗi mạng/timeout: ' + ((e && e.message) || e);
+    }
+    if (attempt < CHECK_ATTEMPTS) await sleep(1500);
+  }
+  return { ok: false, network: true, error: lastErr || 'Lỗi không rõ' };
+}
+
+// Số luồng check ảnh song song do người dùng chọn trong cụm luồng (1..20)
+function checkConcurrency(t) {
+  var n = Number(t.state.input && t.state.input.checkConcurrency);
+  if (!isFinite(n) || n <= 0) return CHECK_CONCURRENCY_DEFAULT;
+  return Math.max(1, Math.min(20, Math.floor(n)));
+}
+
+// Tiêu chí "đạt" mức C: image_count >= 1 VÀ có mô tả sản phẩm
+function classifyC(rec) {
+  if (!rec.ok) return 'Không đạt: check ảnh lỗi — ' + (rec.error || 'không rõ');
+  if (!(rec.image_count >= 1)) return 'Không đạt: sản phẩm không có ảnh nào';
+  if (!String(rec.description || '').trim()) return 'Không đạt: không có mô tả sản phẩm';
+  return 'Đạt';
+}
+
+async function stageCheck(t) {
+  var state = t.state;
+  var urls = state.filter.products.map(function (p) { return p.url; });
+  var limit = Number(state.input.checkLimit) || 0;
+  if (limit > 0) urls = urls.slice(0, limit);
+  var pending = urls.filter(function (u) { return !state.check.results[u]; });
+  var idx = 0;
+  var consecutiveNetFail = 0;
+  var stageErr = null;
+
+  async function worker() {
+    while (idx < pending.length) {
+      if (t.stopRequested) return;
+      if (stageErr) return;
+      var url = pending[idx++];
+      var rec = await checkOne(url);
+      var full = {
+        image_count: rec.ok ? rec.image_count : 0,
+        first_image: rec.ok ? rec.first_image : '',
+        title: rec.ok ? rec.title : '',
+        description: rec.ok ? rec.description : '',
+        ok: !!rec.ok,
+        error: rec.ok ? '' : (rec.error || ''),
+        checkedAt: new Date().toISOString()
+      };
+      full.ghi_chu = classifyC(full);
+      state.check.results[url] = full;
+      saveThreadState(t); // LƯU NGAY TỪNG LINK — resume sẽ không check lại link này
+      if (rec.network) {
+        consecutiveNetFail++;
+        if (consecutiveNetFail >= MAX_CONSECUTIVE_NET_FAIL) {
+          var doneCount = Object.keys(state.check.results).length;
+          stageErr = stageError(
+            'API check ảnh không phản hồi ổn định (lỗi mạng liên tiếp ' + consecutiveNetFail +
+            ' lần, gần nhất: ' + full.error + '). ' + threadLabel(t) + ' đã dừng ở khâu check ảnh — ' +
+            'đã lưu ' + doneCount + '/' + urls.length + ' link đã check. Bấm "Chạy tiếp" để check tiếp phần còn lại, không check lại link đã xong.',
+            'check');
+          addLog(t, '✘ Lỗi khâu check ảnh [check]: ' + stageErr.message);
+          return;
+        }
+      } else {
+        consecutiveNetFail = 0;
+      }
+    }
+  }
+
+  var conc = checkConcurrency(t);
+  if (pending.length) addLog(t, 'Check ảnh: ' + pending.length + ' link chờ check, chạy ' + conc + ' luồng song song.');
+  var workers = [];
+  for (var i = 0; i < Math.min(conc, pending.length); i++) workers.push(worker());
+  await Promise.all(workers);
+
+  if (stageErr) throw stageErr;
+  if (!t.stopRequested) {
+    state.check.done = true;
+    saveThreadState(t);
+  }
+}
+
+// ------------------------- CHẠY LẠI TỪNG BƯỚC — HÀM PHỤ TRỢ -------------------------
+// Người dùng có thể sửa thông số ở phía trên rồi CHẠY LẠI RIÊNG 1 BƯỚC
+// (Cào lại / Lọc lại / Check tiếp) mà không chạy lại tất cả. Mọi đếm
+// "đã check x/y" đều tính trên TẬP LINK HIỆU LỰC hiện tại (SP qua lọc,
+// cắt theo checkLimit) — kết quả check của link KHÔNG còn trong tập
+// (sau khi lọc lại) thì không tính vào x/y và không vào file cuối nữa,
+// nhưng VẪN ĐƯỢC GIỮ trong state.check.results theo URL để tái dùng nếu
+// link đó quay lại tập ở lần lọc sau.
+
+function effectiveCheckUrls(state) {
+  if (!state.filter.done) return [];
+  var urls = state.filter.products.map(function (p) { return p.url; });
+  var limit = Number(state.input && state.input.checkLimit) || 0;
+  if (limit > 0) urls = urls.slice(0, limit);
+  return urls;
+}
+
+function countCheckedInSet(state) {
+  var urls = effectiveCheckUrls(state), checked = 0, pass = 0;
+  urls.forEach(function (u) {
+    var r = state.check.results[u];
+    if (r) { checked++; if (r.ghi_chu === 'Đạt') pass++; }
+  });
+  return { checked: checked, pass: pass, total: urls.length };
+}
+
+// Đồng bộ cờ check.done theo độ bao phủ của tập hiện tại: check chỉ "done"
+// khi MỌI link trong tập hiệu lực đều đã có kết quả. Trả true nếu done.
+function syncCheckCompletion(t) {
+  var c = countCheckedInSet(t.state);
+  t.state.check.done = (t.state.filter.done && c.checked >= c.total);
+  return t.state.check.done;
+}
+
+// Chốt hoàn tất phiên (dùng chung cho chạy thẳng, chạy tiếp và chạy lại
+// từng bước khi bước cuối đã bao phủ đủ tập hiện tại).
+function finishSession(t) {
+  var state = t.state;
+  state.runningStage = null;
+  state.finished = true;
+  state.finishedAt = new Date().toISOString();
+  state.stage = 'done';
+  state.errorType = '';
+  if (state.startedAt) {
+    addLog(t, 'Hoàn tất — tổng thời gian ' +
+      fmtDurationVi(new Date(state.finishedAt).getTime() - new Date(state.startedAt).getTime()) + '.');
+  } else {
+    addLog(t, 'Hoàn tất.');
+  }
+  saveThreadState(t);
+}
+
+// ------------------------- ĐIỀU PHỐI DÂY CHUYỀN (theo luồng) -------------------------
+
+async function runPipeline(t) {
+  if (t.running) return;
+  var state = t.state;
+  t.running = true;
+  t.stopRequested = false;
+  state.stage = 'running';
+  state.error = '';
+  state.errorType = '';
+  state.errorStage = null;
+  addLog(t, 'Chạy dây chuyền (' + threadLabel(t) + ') — cào THẬT qua API đối tác viet69.phmax.vn.');
+  saveThreadState(t);
+  try {
+    if (!state.crawl.done) {
+      state.runningStage = 'crawl'; saveThreadState(t);
+      await stageCrawlApi(t);
+    }
+    if (t.stopRequested) throw { stopped: true };
+    if (!state.filter.done) {
+      state.runningStage = 'filter'; saveThreadState(t);
+      stageFilter(t);
+    }
+    if (t.stopRequested) throw { stopped: true };
+    if (!state.check.done) {
+      state.runningStage = 'check'; saveThreadState(t);
+      await stageCheck(t);
+    }
+    if (t.stopRequested && !state.check.done) throw { stopped: true };
+    finishSession(t);
+  } catch (e) {
+    state.runningStage = null;
+    if (e && e.stopped) {
+      state.stage = 'stopped';
+    } else {
+      state.stage = 'error';
+      state.errorStage = inferErrorStage(t);
+      state.error = (e && e.message) || String(e);
+      state.errorType = (e && e.errType) || (state.errorStage === 'check' ? 'check' : 'unknown');
+    }
+    saveThreadState(t);
+  } finally {
+    t.running = false;
+  }
+}
+
+function inferErrorStage(t) {
+  if (!t.state.crawl.done) return 'crawl';
+  if (!t.state.filter.done) return 'filter';
+  if (!t.state.check.done) return 'check';
+  return null;
+}
+
+// Chạy ĐÚNG 1 BƯỚC (cho các nút ↻ Cào lại / ↻ Lọc lại / ↻ Check tiếp) —
+// cùng cơ chế ghi state/dừng/lỗi như runPipeline, nhưng dừng lại ngay sau
+// bước đó và đánh dấu các bước phía sau theo đúng thực tế:
+//  - Cào lại xong  -> stage 'stopped': chờ Lọc lại hoặc Chạy tiếp.
+//  - Lọc lại xong  -> nếu tập mới đã có đủ kết quả check từ trước thì
+//                     chốt Hoàn tất luôn; chưa đủ thì 'stopped' chờ check.
+//  - Check xong    -> chốt Hoàn tất (finishSession).
+async function runSingleStage(t, stageName) {
+  if (t.running) return;
+  var state = t.state;
+  t.running = true;
+  t.stopRequested = false;
+  state.stage = 'running';
+  state.error = '';
+  state.errorType = '';
+  state.errorStage = null;
+  saveThreadState(t);
+  try {
+    if (stageName === 'crawl') {
+      state.runningStage = 'crawl'; saveThreadState(t);
+      await stageCrawlApi(t);
+      if (t.stopRequested) throw { stopped: true };
+      state.runningStage = null;
+      state.stage = 'stopped';
+      addLog(t, 'Cào lại xong: ' + state.crawl.products.length + ' SP (sau gộp + khử trùng). Các bước sau chưa chạy lại — bấm "↻ Lọc lại" trong thẻ Lọc hoặc "Chạy tiếp" để đi tiếp.');
+      saveThreadState(t);
+    } else if (stageName === 'filter') {
+      state.runningStage = 'filter'; saveThreadState(t);
+      stageFilter(t);
+      state.runningStage = null;
+      if (syncCheckCompletion(t)) {
+        addLog(t, 'Lọc lại xong: ' + state.filter.products.length + ' SP qua lọc — mọi link trong tập mới đều đã có kết quả check ảnh từ trước nên không cần check lại.');
+        finishSession(t);
+      } else {
+        state.finished = false;
+        state.finishedAt = null;
+        state.stage = 'stopped';
+        var cc = countCheckedInSet(state);
+        addLog(t, 'Lọc lại xong: ' + state.filter.products.length + ' SP qua lọc — đã có kết quả check ' + cc.checked + '/' + cc.total + ' link (giữ nguyên, không check lại), còn ' + (cc.total - cc.checked) + ' link chưa check. Bấm "↻ Check tiếp / lại" trong thẻ Check ảnh hoặc "Chạy tiếp" để check nốt.');
+        saveThreadState(t);
+      }
+    } else if (stageName === 'check') {
+      state.runningStage = 'check'; saveThreadState(t);
+      await stageCheck(t);
+      if (t.stopRequested && !state.check.done) throw { stopped: true };
+      finishSession(t);
+    }
+  } catch (e) {
+    state.runningStage = null;
+    if (e && e.stopped) {
+      state.stage = 'stopped';
+    } else {
+      state.stage = 'error';
+      state.errorStage = inferErrorStage(t);
+      state.error = (e && e.message) || String(e);
+      state.errorType = (e && e.errType) || (state.errorStage === 'check' ? 'check' : 'unknown');
+    }
+    saveThreadState(t);
+  } finally {
+    t.running = false;
+  }
+}
+
+// ------------------------- DỮ LIỆU TRẢ VỀ UI / XUẤT FILE -------------------------
+
+function finalRows(t) {
+  var state = t.state;
+  if (!state.filter.done) return [];
+  return state.filter.products.map(function (p) {
+    var c = state.check.results[p.url];
+    return {
+      name: p.name,
+      url: p.url,
+      historical_sold: (p.historical_sold === null || p.historical_sold === undefined) ? '' : p.historical_sold,
+      product_type: p.product_type || '',
+      commission_amount: (p.commission_amount === null || p.commission_amount === undefined) ? '' : p.commission_amount,
+      image_count: c ? c.image_count : '',
+      first_image: c ? c.first_image : '',
+      title: c ? c.title : '',
+      description: c ? c.description : '',
+      ghi_chu: (c ? c.ghi_chu : 'Chưa check ảnh') +
+        (p._commNote ? ' [' + p._commNote + ']' : '') +
+        (p._missing && p._missing.length ? ' [API thiếu: ' + p._missing.join(', ') + ']' : '')
+    };
+  });
+}
+
+// Số từ khóa đã cào xong (perKeyword[kw].done) trong state của 1 luồng
+function crawlKeywordsDone(state) {
+  var n = 0, pk = (state.crawl && state.crawl.perKeyword) || {};
+  Object.keys(pk).forEach(function (kw) { if (pk[kw] && pk[kw].done) n++; });
+  return n;
+}
+
+function stageStatus(t, name) {
+  var state = t.state;
+  if (name === 'crawl') {
+    if (state.crawl.done) return 'done';
+    if (state.stage === 'running' && state.runningStage === 'crawl') return 'running';
+    if (state.stage === 'error' && state.errorStage === 'crawl') return 'error';
+    // Đã cào dở vài từ khóa rồi dừng (bấm Dừng / server tắt giữa chừng)
+    if (state.stage === 'stopped' && (state.crawl.products.length > 0 || crawlKeywordsDone(state) > 0)) return 'stopped';
+    return 'wait';
+  }
+  if (name === 'filter') {
+    if (state.filter.done) return 'done';
+    if (state.stage === 'running' && state.runningStage === 'filter') return 'running';
+    if (state.stage === 'error' && state.errorStage === 'filter') return 'error';
+    return 'wait';
+  }
+  if (name === 'check') {
+    if (state.check.done) return 'done';
+    if (state.stage === 'running' && state.runningStage === 'check') return 'running';
+    if (state.stage === 'error' && state.errorStage === 'check') return 'error';
+    // Chỉ tính kết quả thuộc TẬP HIỆN TẠI (sau lọc lại, link bị loại ra
+    // không làm thẻ Check hiện "Đã dừng" oan)
+    if (countCheckedInSet(state).checked > 0) return 'stopped';
+    return 'wait';
+  }
+  return state.finished ? 'done' : 'wait';
+}
+
+function publicState(t) {
+  var state = t.state;
+  // Đếm check ảnh TRÊN TẬP HIỆU LỰC hiện tại — sau khi lọc lại, kết quả
+  // của link không còn trong tập không tính vào "đã check/đạt" nữa.
+  var ccSet = countCheckedInSet(state);
+  return {
+    id: t.id,
+    label: threadLabel(t),
+    stage: state.stage,
+    running: t.running,
+    runningStage: state.runningStage || null,
+    input: state.input,
+    error: state.error,
+    errorType: state.errorType || '',
+    errorStage: state.errorStage,
+    createdAt: state.createdAt,
+    updatedAt: state.updatedAt,
+    startedAt: state.startedAt || null,
+    finishedAt: state.finishedAt || null,
+    hotKeywords: state.hotKeywords || null,
+    stages: {
+      crawl: stageStatus(t, 'crawl'),
+      filter: stageStatus(t, 'filter'),
+      check: stageStatus(t, 'check'),
+      done: stageStatus(t, 'done')
+    },
+    crawl: {
+      done: state.crawl.done,
+      totalRaw: state.crawl.totalRaw,
+      total: state.crawl.products.length,
+      perKeyword: state.crawl.perKeyword,
+      note: state.crawl.note || '',
+      apiInfo: state.crawl.apiInfo || null,
+      // Tiến độ cào từng từ khóa — UI vẽ 1 dòng tiến độ + thanh bar mỏng
+      pagesFetched: state.crawl.pagesFetched || 0,
+      pagesReported: state.crawl.pagesReported || 0,
+      startedAt: state.crawl.startedAt || null,
+      progress: {
+        currentKeyword: state.crawl.currentKeyword || null,
+        currentIndex: state.crawl.currentIndex || 0,
+        totalKeywords: state.crawl.totalKeywords || (state.input ? state.input.keywords.length : 0),
+        keywordsDone: crawlKeywordsDone(state)
+      }
+    },
+    log: state.log || [],
+    filter: { done: state.filter.done, funnel: state.filter.funnel, count: state.filter.products.length },
+    check: { done: state.check.done, total: ccSet.total, checked: ccSet.checked, pass: ccSet.pass },
+    rows: finalRows(t)
+  };
+}
+
+// Cấu hình trả về UI: key chỉ hiện dạng đã che; cookie của từng luồng CHỈ trả
+// độ dài + 4 ký tự cuối — TUYỆT ĐỐI không trả nguyên văn key/cookie.
+function publicConfig() {
+  return {
+    ok: true,
+    hasKey: !!String(localConfig.apiKey || '').trim(),
+    keyHint: maskKey(localConfig.apiKey),
+    // Tự cập nhật qua GitHub: token CHỈ trả trạng thái đã lưu + dạng che,
+    // tuyệt đối không trả nguyên văn token (giống hệt cách xử lý API key).
+    version: APP_VERSION,
+    githubRepo: String(localConfig.githubRepo || ''),
+    hasGhToken: !!String(localConfig.githubToken || '').trim(),
+    ghTokenHint: maskKey(localConfig.githubToken),
+    autoCheckUpdate: localConfig.autoCheckUpdate !== false,
+    threads: threadOrder.map(function (id) {
+      var t = threads[id];
+      var ck = String(t.cookie || '');
+      return {
+        id: id,
+        hasCookie: !!ck.trim(),
+        cookieLen: ck.length,
+        cookieTail: ck.length > 4 ? ck.slice(-4) : '',
+        maxProducts: t.maxProducts || '150'
+      };
+    })
+  };
+}
+
+// Tóm tắt response của GET /api/partner/me (đọc phòng thủ nhiều tên trường)
+function summarizeMe(data) {
+  function g(src, names) {
+    if (!src || typeof src !== 'object') return undefined;
+    for (var i = 0; i < names.length; i++) {
+      var v = src[names[i]];
+      if (v !== undefined && v !== null) return v;
+    }
+    return undefined;
+  }
+  var q = (data && typeof data === 'object' && data.quota && typeof data.quota === 'object') ? data.quota : data;
+  return {
+    partner_name: g(data, ['partner_name', 'name', 'partnerName']) || g(q, ['partner_name', 'name']) || '',
+    expires_at: g(q, ['expires_at', 'expiresAt', 'expire_at', 'expiry']) || g(data, ['expires_at']) || '',
+    allow_commission: g(q, ['allow_commission', 'allowCommission']),
+    daily_limit: g(q, ['daily_limit', 'dailyLimit']),
+    today_used: g(q, ['today_used', 'todayUsed']),
+    today_remaining: g(q, ['today_remaining', 'todayRemaining', 'remaining']),
+    max_products_per_keyword: g(q, ['max_products_per_keyword', 'maxProductsPerKeyword'])
+  };
+}
+
+// ------------------------- TỪ KHÓA ĐANG HOT (Shopee search_suggestion) -------------------------
+// GET {SHOPEE_API}/api/v4/search/search_suggestion?keyword=<bất kỳ> phía
+// Shopee trả data.queries: danh sách từ khóa hot TOÀN SÀN SG (queue HOTKW,
+// guide_type hot_search), thứ tự trong mảng là thứ hạng ngầm định, KHÔNG
+// kèm lượt tìm kiếm (count/score đều null), làm mới mỗi ~360 giây. Trong
+// danh sách có lẫn mục là TÊN SHOP (is_shop=true) — phải lọc bỏ, chỉ giữ
+// is_kw=true và is_shop=false, khử trùng không phân biệt hoa thường.
+
+// Parse data.queries -> [{ rank, query }] đã lọc shop + khử trùng.
+// Trả null nếu JSON không có data.queries dạng mảng (format lạ).
+function parseHotKeywords(data) {
+  var queries = (data && data.data && Array.isArray(data.data.queries)) ? data.data.queries : null;
+  if (!queries) return null;
+  var seen = {}, out = [];
+  queries.forEach(function (q) {
+    if (!q || typeof q !== 'object') return;
+    if (q.is_shop === true) return;   // bỏ mục tên shop
+    if (q.is_kw !== true) return;     // chỉ giữ mục từ khóa thật
+    var kw = String(q.query || '').trim();
+    if (!kw) return;
+    var key = kw.toLowerCase();
+    if (seen[key]) return;            // khử trùng, giữ lần xuất hiện đầu tiên
+    seen[key] = true;
+    out.push({ rank: out.length + 1, query: kw });
+  });
+  return out;
+}
+
+// Cookie gửi kèm khi gọi thẳng Shopee: dòng cookie đầu tiên của luồng,
+// chỉ lấy phần cookie (trước dấu "|" nếu dòng đó có kèm proxy). Cookie này
+// CHỈ dùng trong header của request — tuyệt đối không trả về client/log.
+function threadShopeeCookie(t) {
+  var lines = threadCookies(t);
+  if (!lines.length) return '';
+  return lines[0].split('|')[0].trim();
+}
+
+// Gọi Shopee lấy danh sách từ khóa hot cho luồng t. Thành công -> trả mảng
+// [{ rank, query }]. Lỗi -> ném stageError với errType:
+//   'blocked' (403/401 — chặn/đăng nhập) | 'network' (timeout/mạng) |
+//   'unknown' (HTTP lạ / JSON lạ — kèm thông điệp gốc).
+async function fetchHotKeywords(t) {
+  var url = SHOPEE_API + '/api/v4/search/search_suggestion?keyword=' + encodeURIComponent('shopee');
+  var headers = {
+    'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'referer': 'https://shopee.sg/',
+    'accept': 'application/json, text/plain, */*'
+  };
+  var ck = threadShopeeCookie(t);
+  if (ck) headers.cookie = ck;
+  var ctrl = new AbortController();
+  var timer = setTimeout(function () { ctrl.abort(); }, SHOPEE_TIMEOUT_MS);
+  var res;
+  try {
+    res = await fetch(url, { method: 'GET', headers: headers, signal: ctrl.signal });
+  } catch (e) {
+    var isTimeout = e && e.name === 'AbortError';
+    throw stageError('Không lấy được từ khóa hot: ' + (isTimeout
+      ? 'Shopee không phản hồi sau ' + Math.round(SHOPEE_TIMEOUT_MS / 1000) + ' giây (quá thời gian chờ)'
+      : 'lỗi mạng — ' + ((e && e.message) || String(e))) +
+      '. Kiểm tra kết nối mạng rồi bấm lấy lại.', 'network');
+  } finally {
+    clearTimeout(timer);
+  }
+  var rawText = '';
+  try { rawText = await res.text(); } catch (e) { rawText = ''; }
+  if (res.status === 401 || res.status === 403) {
+    throw stageError('Shopee chặn hoặc yêu cầu đăng nhập (HTTP ' + res.status + ') — thử nạp cookie Shopee cho ' +
+      threadLabel(t) + ' (dán cookie vào ô cookie của luồng, bấm Lưu cấu hình) rồi lấy lại.', 'blocked');
+  }
+  var data = null;
+  try { data = JSON.parse(rawText); } catch (e) { data = null; }
+  if (!res.ok) {
+    throw stageError('Shopee trả lỗi HTTP ' + res.status + (rawText ? ': ' + shortMsg(rawText, 160) : '') + '.', 'unknown');
+  }
+  if (!data) {
+    throw stageError('Shopee trả về dữ liệu không đọc được (không phải JSON): ' + shortMsg(rawText, 160) + '.', 'unknown');
+  }
+  var list = parseHotKeywords(data);
+  if (!list) {
+    var apiErr = data.error || data.error_msg || '';
+    throw stageError('Shopee trả JSON lạ — không thấy danh sách data.queries' +
+      (apiErr ? ' (error: ' + shortMsg(apiErr, 120) + ')' : '') + ': ' + shortMsg(rawText, 160) + '.', 'unknown');
+  }
+  if (!list.length) {
+    throw stageError('Shopee trả danh sách từ khóa hot RỖNG (sau khi lọc bỏ mục tên shop). Thử lấy lại sau ít phút.', 'unknown');
+  }
+  return list;
+}
+
+// ------------------------- CẦU NỐI MUSE.AI (Chat Bot Muse) -------------------------
+// Cơ chế: trang demo chạy ở localhost KHÔNG tự đọc/gõ được trang muse.ai
+// (khác origin, trình duyệt chặn). Vì vậy cần 1 extension Chrome MV3 nhỏ đi
+// kèm (thư mục muse-bridge-extension/) làm cầu nối — đúng họ kỹ thuật với
+// extension Viet69 lái tab Shopee: extension chạy content script TRÊN tab
+// muse.ai đã đăng nhập của chính người dùng, nhận prompt từ server demo qua
+// hàng đợi dưới đây, gõ vào khung chat muse.ai, chờ trả lời xong, trích
+// text và gửi kết quả về. Server demo chỉ giữ HÀNG ĐỢI + LỊCH SỬ CHAT trong
+// file state riêng state/muse-bridge.json (ghi atomic như mọi state khác —
+// tắt máy/mất điện không mất; chỉ mất khi người dùng bấm "Xóa chat").
+//
+// Hàng đợi job: enqueue -> queued -> (extension /next lấy) running ->
+// (extension /result) done|error. Job running quá BRIDGE_JOB_TIMEOUT_MS mà
+// không có kết quả (extension sập / tab muse.ai bị đóng giữa chừng) sẽ tự
+// quay về queued ở lần /next hoặc /status kế tiếp — không kẹt hàng đợi.
+
+var BRIDGE_FILE = path.join(STATE_DIR, 'muse-bridge.json');
+var BRIDGE_JOB_TIMEOUT_MS = Number(process.env.BRIDGE_JOB_TIMEOUT_MS) || 180000; // 180 giây
+var BRIDGE_HEARTBEAT_FRESH_MS = 15000; // heartbeat trong 15 giây gần nhất = extension còn kết nối
+
+function emptyBridge() {
+  return {
+    version: 1, jobs: [], history: [], heartbeat: null,
+    templates: [],                              // câu hỏi mẫu TỰ THÊM của người dùng: [{ id, label, prompt }]
+    replyForm: { enabled: false, text: '' }     // form trả lời mặc định: khi enabled, tự nối vào cuối mọi prompt gửi đi
+  };
+}
+
+function loadBridge() {
+  try {
+    if (fs.existsSync(BRIDGE_FILE)) {
+      var b = JSON.parse(fs.readFileSync(BRIDGE_FILE, 'utf8'));
+      if (b && b.version === 1) {
+        if (!Array.isArray(b.jobs)) b.jobs = [];
+        if (!Array.isArray(b.history)) b.history = [];
+        if (b.heartbeat === undefined) b.heartbeat = null;
+        if (!Array.isArray(b.templates)) b.templates = [];   // state cũ chưa có câu hỏi mẫu tự thêm
+        if (!b.replyForm || typeof b.replyForm !== 'object') b.replyForm = { enabled: false, text: '' };
+        if (b.replyForm.enabled === undefined) b.replyForm.enabled = false;
+        if (typeof b.replyForm.text !== 'string') b.replyForm.text = '';
+        // Server tắt giữa lúc job đang running -> trả về queued để extension
+        // (khi mở lại) nhận làm tiếp, không kẹt.
+        b.jobs.forEach(function (j) { if (j.status === 'running') { j.status = 'queued'; j.startedAt = null; } });
+        return b;
+      }
+    }
+  } catch (e) { console.error('Lỗi đọc state/muse-bridge.json:', e.message); }
+  return emptyBridge();
+}
+
+var bridge = loadBridge();
+
+function saveBridge() {
+  try {
+    var tmp = BRIDGE_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(bridge, null, 1), 'utf8');
+    fs.renameSync(tmp, BRIDGE_FILE);
+  } catch (e) { console.error('Lỗi lưu state/muse-bridge.json:', e.message); }
+}
+
+function genJobId() {
+  return 'j' + Date.now().toString(36) + Math.floor(Math.random() * 1e5).toString(36);
+}
+
+function cleanKwText(s) {
+  return String(s || '').replace(/\*\*/g, '').replace(/__/g, '').replace(/^["'`“”]+|["'`“”]+$/g, '').trim();
+}
+
+// Trích DANH SÁCH TỪ KHÓA từ text trả lời của Muse: nhận các dòng dạng
+// danh sách đánh số "1. xxx" / "1) xxx" hoặc gạch đầu dòng "- xxx" / "• xxx"
+// / "* xxx". Bỏ dòng không khớp; khử trùng không phân biệt hoa thường.
+function extractKeywords(text) {
+  var out = [], seen = {};
+  String(text || '').split(/\r?\n/).forEach(function (line) {
+    var m = /^\s*\d{1,3}\s*[.)]\s+(.+?)\s*$/.exec(line) || /^\s*[-•*]\s+(.+?)\s*$/.exec(line);
+    if (!m) return;
+    var kw = cleanKwText(m[1]);
+    if (!kw || kw.length > 120) return;
+    var key = kw.toLowerCase();
+    if (seen[key]) return;
+    seen[key] = true;
+    out.push(kw);
+  });
+  return out;
+}
+
+// Parser kết quả ĐÀO SÂU TỪ KHÓA: nhận diện dòng HEADER NHÓM — bắt đầu
+// bằng "## " (hoặc #..####), hoặc dòng in đậm "**...**", hoặc dòng kết
+// thúc bằng ":" mà không phải mục đánh số — và các mục từ khóa đánh số /
+// gạch đầu dòng bên dưới nó. Trả { groups: [{ group, keywords[] }], flat }.
+// Dòng lạc không khớp format nào bị BỎ QUA. Nếu KHÔNG thấy header nhóm
+// nào -> fallback: 1 nhóm duy nhất "Tất cả" bằng parser phẳng như chat
+// thường. Khử trùng toàn cục không phân biệt hoa thường (giữ lần đầu).
+function parseGroupedKeywords(text) {
+  var groups = [], current = null, seen = {}, flat = [], sawHeader = false;
+  function ensureGroup(name) {
+    current = { group: name, keywords: [] };
+    groups.push(current);
+  }
+  String(text || '').split(/\r?\n/).forEach(function (rawLine) {
+    var line = String(rawLine || '').trim();
+    if (!line) return;
+    var im = /^\d{1,3}\s*[.)]\s+(.+?)\s*$/.exec(line) || /^[-•*]\s+(.+?)\s*$/.exec(line);
+    if (im) {
+      var kw = cleanKwText(im[1]);
+      if (!kw || kw.length > 120) return;
+      var key = kw.toLowerCase();
+      if (seen[key]) return;
+      seen[key] = true;
+      if (!current) ensureGroup('Tất cả');
+      current.keywords.push(kw);
+      flat.push(kw);
+      return;
+    }
+    var title = null;
+    var hm = /^#{1,4}\s+(.+?)\s*$/.exec(line);
+    if (hm) title = cleanKwText(hm[1]);
+    else {
+      var bm = /^\*\*(.+?)\*\*:?\s*$/.exec(line);
+      if (bm) title = cleanKwText(bm[1]);
+      else if (/^[^:\d][^:]{1,58}:$/.test(line)) title = cleanKwText(line.slice(0, -1));
+    }
+    if (title) { sawHeader = true; ensureGroup(title); }
+    // dòng lạc (không phải mục từ khóa, không phải header nhóm) -> bỏ qua
+  });
+  groups = groups.filter(function (g) { return g.keywords.length > 0; });
+  if (!sawHeader) {
+    var flatAll = extractKeywords(text);
+    return { groups: [{ group: 'Tất cả', keywords: flatAll }], flat: flatAll };
+  }
+  return { groups: groups, flat: flat };
+}
+
+// Prompt ĐÀO SÂU cố định (tiếng Anh) — dựng phía server từ { seed, count }
+// để format yêu cầu với Muse.ai luôn nhất quán.
+function buildDeepdivePrompt(seed, n) {
+  return "For the Shopee Singapore keyword '" + seed + "', give me an in-depth expansion of related and long-tail keywords that real buyers search for. " +
+    'Organize them into groups by sub-topic or search intent. ' +
+    "Format exactly: a group header line starting with '## ' followed by a numbered list of keywords under it. " +
+    'Give about ' + n + ' keywords in total. English only, no explanations, no intro, no conclusion.';
+}
+
+// Job running quá hạn mà chưa có kết quả -> trả về queued (extension chết
+// giữa chừng không làm kẹt hàng đợi). Trả true nếu có thay đổi.
+function bridgeRequeueStale() {
+  var now = Date.now(), changed = false;
+  bridge.jobs.forEach(function (j) {
+    if (j.status === 'running' && j.startedAt &&
+        (now - new Date(j.startedAt).getTime() > BRIDGE_JOB_TIMEOUT_MS)) {
+      j.status = 'queued';
+      j.startedAt = null;
+      changed = true;
+    }
+  });
+  if (changed) saveBridge();
+  return changed;
+}
+
+function bridgePublicStatus() {
+  bridgeRequeueStale();
+  var hb = bridge.heartbeat;
+  var connected = !!(hb && hb.at && (Date.now() - new Date(hb.at).getTime() <= BRIDGE_HEARTBEAT_FRESH_MS));
+  var queued = 0, running = 0;
+  bridge.jobs.forEach(function (j) {
+    if (j.status === 'queued') queued++;
+    else if (j.status === 'running') running++;
+  });
+  return {
+    ok: true,
+    extensionConnected: connected,
+    museTabOpen: hb ? !!hb.museTabOpen : false,
+    loggedIn: hb ? (hb.loggedIn === undefined || hb.loggedIn === null ? null : !!hb.loggedIn) : null,
+    lastHeartbeatAt: hb ? hb.at : null,
+    queueLength: queued,
+    runningCount: running,
+    jobs: bridge.jobs.slice(-10).map(function (j) {
+      return {
+        id: j.id, prompt: j.displayPrompt || j.prompt, status: j.status,
+        type: j.type || 'chat', seed: j.seed || null,
+        createdAt: j.createdAt, startedAt: j.startedAt, finishedAt: j.finishedAt,
+        ok: j.ok, error: j.error || '',
+        keywordCount: (j.keywords || []).length,
+        groupCount: (j.groups || []).length
+      };
+    }),
+    history: bridge.history,
+    templates: bridge.templates,
+    replyForm: bridge.replyForm
+  };
+}
+
+function genTplId() {
+  return 'tp' + Date.now().toString(36) + Math.floor(Math.random() * 1e5).toString(36);
+}
+
+// ------------------------- ENGINE TỰ CẬP NHẬT QUA GITHUB -------------------------
+// Luồng: đọc release mới nhất của repo (GET /repos/{owner}/{repo}/releases/
+// latest) -> so phiên bản trong tag với file VERSION hiện tại -> khi người
+// dùng bấm Cập nhật: tải asset zip của release (asset tên
+// shopee-pipeline-demo.zip; không có asset thì dùng zipball_url) -> giải nén
+// bằng mini-unzip thuần Node (máy Windows của người dùng có thể không có
+// unzip) -> sao lưu code hiện tại vào backup/<phiên bản cũ> (giữ tối đa 3
+// bản) -> thay CHỈ file code trong UPDATE_CODE_FILES/UPDATE_CODE_DIRS (không
+// bao giờ đụng config.local.json và state/) -> node --check server.js mới:
+// đạt thì báo người dùng tắt/mở lại server (đợt này KHÔNG tự restart tiến
+// trình), lỗi thì TỰ KHÔI PHỤC từ bản sao lưu vừa tạo.
+
+function updateError(msg, type) {
+  var e = new Error(msg);
+  e.isUpdateError = true;
+  e.errType = type || 'unknown';
+  return e;
+}
+
+function ghNetText(e) {
+  if (e && e.name === 'AbortError') return 'quá thời gian chờ ' + Math.round(GITHUB_TIMEOUT_MS / 1000) + ' giây';
+  return (e && e.message) || String(e);
+}
+
+// Chuẩn hoá repo người dùng nhập: chấp nhận "owner/repo", "github.com/
+// owner/repo" hoặc URL đầy đủ (có/không có .git ở cuối).
+function parseGithubRepo(input) {
+  var s = String(input || '').trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/^github\.com\//i, '')
+    .replace(/\/+$/, '')
+    .replace(/\.git$/i, '');
+  var parts = s.split('/');
+  if (parts.length !== 2) return null;
+  if (!/^[A-Za-z0-9_.-]+$/.test(parts[0]) || !/^[A-Za-z0-9_.-]+$/.test(parts[1])) return null;
+  return parts[0] + '/' + parts[1];
+}
+
+// So sánh phiên bản dạng "2026.12.10-2" / "v1.2.3": tách mọi cụm số rồi so
+// từng cụm theo số học (tránh lỗi so chuỗi "10" < "2").
+function compareVersions(a, b) {
+  function parts(v) {
+    return String(v || '').replace(/^v/i, '').split(/[^0-9]+/)
+      .filter(function (s) { return s !== ''; }).map(function (s) { return Number(s); });
+  }
+  var pa = parts(a), pb = parts(b), n = Math.max(pa.length, pb.length);
+  for (var i = 0; i < n; i++) {
+    var x = pa[i] || 0, y = pb[i] || 0;
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+function ghHeaders(token, accept) {
+  var h = {
+    'accept': accept || 'application/vnd.github+json',
+    'user-agent': 'shopee-pipeline-demo-updater',
+    'x-github-api-version': '2022-11-28'
+  };
+  if (token) h.authorization = 'Bearer ' + token;
+  return h;
+}
+
+async function ghFetch(url, token, accept) {
+  var ctrl = new AbortController();
+  var timer = setTimeout(function () { ctrl.abort(); }, GITHUB_TIMEOUT_MS);
+  try {
+    return await fetch(url, { headers: ghHeaders(token, accept), signal: ctrl.signal, redirect: 'follow' });
+  } finally { clearTimeout(timer); }
+}
+
+// Đọc release mới nhất; phân loại lỗi rõ ràng:
+//  - đọc thông tin repo trước: 404/401/403 ở bước này = repo không tồn tại
+//    hoặc token sai/thiếu quyền (repo Private mà token sai cũng trả 404);
+//  - repo đọc được nhưng releases/latest trả 404 = repo chưa có release nào;
+//  - lỗi mạng/timeout = 'network'.
+async function fetchLatestRelease(repoFull, token) {
+  var metaRes;
+  try { metaRes = await ghFetch(GITHUB_API + '/repos/' + repoFull, token); }
+  catch (e) { throw updateError('Không gọi được GitHub để kiểm tra cập nhật: ' + ghNetText(e), 'network'); }
+  if (metaRes.status === 404 || metaRes.status === 401 || metaRes.status === 403) {
+    throw updateError('Không thấy repo "' + repoFull + '" hoặc GitHub token sai/thiếu quyền (GitHub trả HTTP ' + metaRes.status + '). Kiểm tra lại ô Repo (dạng owner/tên-repo) và ô Token — repo Private bắt buộc phải có token có quyền đọc nội dung repo.', 'repo');
+  }
+  if (!metaRes.ok) throw updateError('GitHub trả HTTP ' + metaRes.status + ' khi đọc thông tin repo "' + repoFull + '".', 'unknown');
+  var relRes;
+  try { relRes = await ghFetch(GITHUB_API + '/repos/' + repoFull + '/releases/latest', token); }
+  catch (e) { throw updateError('Không gọi được GitHub để kiểm tra cập nhật: ' + ghNetText(e), 'network'); }
+  if (relRes.status === 404) {
+    throw updateError('Repo "' + repoFull + '" chưa có bản phát hành (release) nào — chưa có gì để cập nhật. Bản mới phải được đăng lên repo dưới dạng Release kèm file shopee-pipeline-demo.zip.', 'norelease');
+  }
+  if (relRes.status === 401 || relRes.status === 403) {
+    throw updateError('GitHub token sai hoặc thiếu quyền đọc release của repo (GitHub trả HTTP ' + relRes.status + ').', 'repo');
+  }
+  if (!relRes.ok) throw updateError('GitHub trả HTTP ' + relRes.status + ' khi đọc release mới nhất.', 'unknown');
+  var rel = null;
+  try { rel = await relRes.json(); } catch (e) { rel = null; }
+  if (!rel || !rel.tag_name) throw updateError('GitHub trả dữ liệu release không đọc được (thiếu tag_name).', 'unknown');
+  return rel;
+}
+
+// Kiểm tra cập nhật thuần (không thay đổi gì trên đĩa). repo/token truyền
+// vào (từ ô nhập) được ưu tiên; không truyền thì dùng giá trị đã lưu.
+async function checkUpdate(repoInput, tokenInput) {
+  var repoFull = parseGithubRepo(repoInput !== undefined && repoInput !== null && String(repoInput).trim() ? repoInput : localConfig.githubRepo);
+  if (!repoFull) {
+    throw updateError('Chưa nhập Repo GitHub hợp lệ. Hãy nhập dạng owner/tên-repo (vd: ten-ban/shopee-pipeline-demo) ở khối Cập nhật tự động rồi bấm Kiểm tra cập nhật.', 'repo');
+  }
+  var token = (tokenInput !== undefined && tokenInput !== null) ? String(tokenInput).trim() : String(localConfig.githubToken || '').trim();
+  var rel = await fetchLatestRelease(repoFull, token);
+  var latest = String(rel.tag_name || '').replace(/^v/i, '').trim();
+  var hasUpdate = !!latest && compareVersions(latest, APP_VERSION) > 0;
+  return {
+    repo: repoFull,
+    currentVersion: APP_VERSION,
+    latestVersion: latest,
+    hasUpdate: hasUpdate,
+    releaseName: String(rel.name || ''),
+    notes: String(rel.body || ''),
+    publishedAt: rel.published_at || rel.created_at || null,
+    release: rel
+  };
+}
+
+// Mini-unzip thuần Node: đọc Central Directory ở cuối file, hỗ trợ method 0
+// (stored) và 8 (deflate qua zlib.inflateRawSync) — đủ cho gói zip thông
+// thường do GitHub/demo tạo. Chặn zip-slip (bỏ qua mọi entry chứa "..").
+function unzipToDir(buf, destDir) {
+  var eocd = -1;
+  var floor = Math.max(0, buf.length - 22 - 65536);
+  for (var i = buf.length - 22; i >= floor; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('File tải về không phải file zip hợp lệ (không tìm thấy phần cuối file zip).');
+  var count = buf.readUInt16LE(eocd + 10);
+  var p = buf.readUInt32LE(eocd + 16);
+  var extracted = 0;
+  for (var n = 0; n < count; n++) {
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) throw new Error('File zip bị hỏng (mục lục trung tâm không đọc được).');
+    var method = buf.readUInt16LE(p + 10);
+    var compSize = buf.readUInt32LE(p + 20);
+    var nameLen = buf.readUInt16LE(p + 28);
+    var extraLen = buf.readUInt16LE(p + 30);
+    var commentLen = buf.readUInt16LE(p + 32);
+    var localOff = buf.readUInt32LE(p + 42);
+    var name = buf.toString('utf8', p + 46, p + 46 + nameLen);
+    p += 46 + nameLen + extraLen + commentLen;
+    if (localOff + 30 > buf.length || buf.readUInt32LE(localOff) !== 0x04034b50) throw new Error('File zip bị hỏng (header của file "' + name + '" không đọc được).');
+    var lNameLen = buf.readUInt16LE(localOff + 26);
+    var lExtraLen = buf.readUInt16LE(localOff + 28);
+    var dataStart = localOff + 30 + lNameLen + lExtraLen;
+    var comp = buf.slice(dataStart, dataStart + compSize);
+    var clean = name.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!clean || clean.split('/').indexOf('..') !== -1) continue; // chặn zip-slip
+    var dest = path.join(destDir, clean);
+    if (clean.endsWith('/')) { fs.mkdirSync(dest, { recursive: true }); continue; }
+    var data;
+    if (method === 0) data = comp;
+    else if (method === 8) data = zlib.inflateRawSync(comp);
+    else throw new Error('File zip dùng kiểu nén không hỗ trợ (method ' + method + ') ở file "' + name + '".');
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, data);
+    extracted++;
+  }
+  return extracted;
+}
+
+// Tìm thư mục gốc của gói đã giải nén: nơi chứa server.js — gói zip của demo
+// nằm phẳng ở gốc; zipball của GitHub thì nằm trong 1 thư mục con duy nhất
+// dạng owner-repo-<sha>. Tìm sâu tối đa 2 tầng.
+function findPackageRoot(dir, depth) {
+  if (fs.existsSync(path.join(dir, 'server.js'))) return dir;
+  if (depth >= 2) return null;
+  var subs = [];
+  try { subs = fs.readdirSync(dir, { withFileTypes: true }).filter(function (d) { return d.isDirectory(); }); }
+  catch (e) { return null; }
+  for (var i = 0; i < subs.length; i++) {
+    var found = findPackageRoot(path.join(dir, subs[i].name), depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+// Sao chép ĐÚNG tập file code (UPDATE_CODE_FILES + UPDATE_CODE_DIRS) từ
+// fromDir sang toDir. Không bao giờ chạm config.local.json / state/.
+function copyCodeSet(fromDir, toDir) {
+  UPDATE_CODE_FILES.forEach(function (f) {
+    var s = path.join(fromDir, f);
+    if (fs.existsSync(s) && fs.statSync(s).isFile()) {
+      fs.mkdirSync(toDir, { recursive: true });
+      fs.copyFileSync(s, path.join(toDir, f));
+    }
+  });
+  UPDATE_CODE_DIRS.forEach(function (d) {
+    var s = path.join(fromDir, d);
+    if (fs.existsSync(s) && fs.statSync(s).isDirectory()) {
+      var dest = path.join(toDir, d);
+      fs.rmSync(dest, { recursive: true, force: true });
+      fs.cpSync(s, dest, { recursive: true });
+    }
+  });
+}
+
+// Giữ tối đa MAX_BACKUPS thư mục sao lưu (xóa bản cũ nhất trước).
+function pruneBackups() {
+  try {
+    if (!fs.existsSync(BACKUP_DIR)) return;
+    var dirs = fs.readdirSync(BACKUP_DIR, { withFileTypes: true })
+      .filter(function (d) { return d.isDirectory(); })
+      .map(function (d) {
+        var full = path.join(BACKUP_DIR, d.name);
+        var mt = 0;
+        try { mt = fs.statSync(full).mtimeMs; } catch (e) {}
+        return { name: d.name, full: full, mt: mt };
+      })
+      .sort(function (a, b) { return b.mt - a.mt; });
+    dirs.slice(MAX_BACKUPS).forEach(function (d) {
+      try { fs.rmSync(d.full, { recursive: true, force: true }); } catch (e) {}
+    });
+  } catch (e) { console.error('Lỗi dọn thư mục backup:', e.message); }
+}
+
+function anyThreadRunning() {
+  var running = [];
+  threadOrder.forEach(function (id) { if (threads[id] && threads[id].running) running.push(threadLabel(threads[id])); });
+  return running;
+}
+
+// Thực hiện cập nhật thật. Ném updateError khi thất bại (đã tự khôi phục
+// nếu thất bại xảy ra sau bước thay file).
+async function applyUpdate(repoInput, tokenInput) {
+  var chk = await checkUpdate(repoInput, tokenInput);
+  if (!chk.hasUpdate) {
+    return { updated: false, currentVersion: APP_VERSION, latestVersion: chk.latestVersion, repo: chk.repo,
+      message: 'Đang ở bản mới nhất (' + APP_VERSION + ') — repo chưa có bản nào mới hơn.' };
+  }
+  var rel = chk.release;
+  var token = (tokenInput !== undefined && tokenInput !== null) ? String(tokenInput).trim() : String(localConfig.githubToken || '').trim();
+  // Chọn nguồn tải: ưu tiên asset tên shopee-pipeline-demo.zip (dùng API URL
+  // + Accept octet-stream khi có token để tải được cả ở repo Private); không
+  // có asset thì dùng zipball_url (zip mã nguồn của tag).
+  var assets = Array.isArray(rel.assets) ? rel.assets : [];
+  var asset = null;
+  assets.forEach(function (a) { if (a && a.name === 'shopee-pipeline-demo.zip') asset = a; });
+  var dlUrl = '', dlAccept = null;
+  if (asset && asset.url && token) { dlUrl = asset.url; dlAccept = 'application/octet-stream'; }
+  else if (asset && asset.browser_download_url) { dlUrl = asset.browser_download_url; }
+  else if (rel.zipball_url) { dlUrl = rel.zipball_url; }
+  if (!dlUrl) throw updateError('Release ' + chk.latestVersion + ' không có file shopee-pipeline-demo.zip đính kèm và cũng không có zipball để tải.', 'unknown');
+
+  var buf;
+  try {
+    var dlRes = await ghFetch(dlUrl, token, dlAccept);
+    if (!dlRes.ok) throw updateError('Tải gói cập nhật thất bại: GitHub trả HTTP ' + dlRes.status + '.', dlRes.status === 404 || dlRes.status === 401 || dlRes.status === 403 ? 'repo' : 'unknown');
+    buf = Buffer.from(await dlRes.arrayBuffer());
+  } catch (e) {
+    if (e && e.isUpdateError) throw e;
+    throw updateError('Không tải được gói cập nhật từ GitHub: ' + ghNetText(e), 'network');
+  }
+  if (!buf.length) throw updateError('Gói cập nhật tải về rỗng (0 byte).', 'unknown');
+
+  fs.rmSync(UPDATE_WORK_DIR, { recursive: true, force: true });
+  var extractDir = path.join(UPDATE_WORK_DIR, 'extract');
+  fs.mkdirSync(extractDir, { recursive: true });
+  try { unzipToDir(buf, extractDir); }
+  catch (e) { throw updateError('Giải nén gói cập nhật thất bại: ' + ((e && e.message) || e), 'unknown'); }
+  var srcRoot = findPackageRoot(extractDir, 0);
+  if (!srcRoot) throw updateError('Gói cập nhật không chứa server.js — đây không phải gói demo hợp lệ, không cập nhật gì cả.', 'unknown');
+  var newVersion = '';
+  try { newVersion = fs.readFileSync(path.join(srcRoot, 'VERSION'), 'utf8').trim(); } catch (e) { newVersion = ''; }
+  if (!newVersion) throw updateError('Gói cập nhật thiếu file VERSION — không cập nhật gì cả.', 'unknown');
+  if (compareVersions(newVersion, APP_VERSION) <= 0) {
+    throw updateError('Gói tải về là bản ' + newVersion + ', không mới hơn bản đang chạy (' + APP_VERSION + ') — không cập nhật gì cả.', 'unknown');
+  }
+
+  // Sao lưu code hiện tại TRƯỚC khi thay bất cứ thứ gì.
+  var backupName = APP_VERSION + '-' + new Date().toISOString().replace(/[:.]/g, '-');
+  var backupPath = path.join(BACKUP_DIR, backupName);
+  fs.mkdirSync(backupPath, { recursive: true });
+  copyCodeSet(ROOT, backupPath);
+
+  // Thay file code (chỉ tập UPDATE_CODE_*, không đụng config/state).
+  copyCodeSet(srcRoot, ROOT);
+
+  // Kiểm tra cú pháp server.js MỚI đã cài vào: lỗi -> tự khôi phục từ backup.
+  try {
+    childProcess.execFileSync(process.execPath, ['--check', path.join(ROOT, 'server.js')], { stdio: 'pipe' });
+  } catch (e) {
+    var checkMsg = '';
+    try { checkMsg = String((e.stderr || e.stdout || '')).trim().split(/\r?\n/).slice(0, 3).join(' '); } catch (e2) {}
+    copyCodeSet(backupPath, ROOT);
+    throw updateError('Bản mới ' + newVersion + ' có server.js LỖI CÚ PHÁP nên đã TỰ KHÔI PHỤC về bản ' + APP_VERSION + ' (bản sao lưu: backup/' + backupName + ').' + (checkMsg ? ' Chi tiết lỗi: ' + checkMsg : ''), 'badbuild');
+  }
+
+  pruneBackups();
+  var fromVersion = APP_VERSION;
+  APP_VERSION = readAppVersion();
+  try { fs.rmSync(UPDATE_WORK_DIR, { recursive: true, force: true }); } catch (e) {}
+  console.log('[Cập nhật] Đã cập nhật code từ ' + fromVersion + ' lên ' + APP_VERSION + ' (sao lưu tại backup/' + backupName + '). Cần khởi động lại server để dùng bản mới.');
+  return {
+    updated: true, fromVersion: fromVersion, toVersion: APP_VERSION, backup: backupName, repo: chk.repo,
+    message: 'Đã cập nhật từ bản ' + fromVersion + ' lên bản ' + APP_VERSION + '. Hãy TẮT server demo rồi MỞ LẠI (chạy lại start.bat hoặc node server.js) để dùng bản mới — tiến trình đang chạy vẫn là code cũ trong bộ nhớ. config.local.json và dữ liệu trong state/ không bị đụng vào; bản cũ được sao lưu ở backup/' + backupName + '.'
+  };
+}
+
+// ------------------------- HTTP SERVER -------------------------
+
+function sendJson(res, code, obj) {
+  var body = JSON.stringify(obj);
+  res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' });
+  res.end(body);
+}
+
+function readBody(req) {
+  return new Promise(function (resolve) {
+    var chunks = [];
+    req.on('data', function (c) { chunks.push(c); });
+    req.on('end', function () {
+      var txt = Buffer.concat(chunks).toString('utf8');
+      try { resolve(JSON.parse(txt || '{}')); } catch (e) { resolve({}); }
+    });
+    req.on('error', function () { resolve({}); });
+  });
+}
+
+function resetThread(t) {
+  t.state = emptyState();
+  saveThreadState(t);
+  try { if (fs.existsSync(rawFileFor(t.id))) fs.unlinkSync(rawFileFor(t.id)); } catch (e) {}
+}
+
+var MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8' };
+
+var server = http.createServer(async function (req, res) {
+  var u = new URL(req.url, 'http://localhost');
+  var p = u.pathname;
+
+  // CORS cho riêng nhóm endpoint cầu nối muse.ai: extension gọi các endpoint
+  // này từ ngữ cảnh extension/muse.ai (khác origin) — chỉ nới CORS cho đúng
+  // nhóm /api/muse-bridge/*, các endpoint còn lại giữ nguyên không CORS.
+  var isBridgePath = p.indexOf('/api/muse-bridge/') === 0;
+  if (isBridgePath) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'content-type');
+    res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+  }
+
+  try {
+    // ---- Cầu nối Muse.ai: hàng đợi job cho extension ----
+    // Người dùng (qua UI) enqueue prompt -> extension đang chạy trên tab
+    // muse.ai poll /next để lấy job -> gõ prompt vào muse.ai -> chờ trả
+    // lời -> POST /result về. UI đọc /status mỗi 1,5 giây để vẽ khung chat.
+    if (req.method === 'POST' && p === '/api/muse-bridge/enqueue') {
+      var eb = await readBody(req);
+      var jobType = 'chat', jobSeed = null, original = '', displayText = '';
+      if (eb.type === 'deepdive') {
+        // ĐÀO SÂU TỪ KHÓA: prompt dựng sẵn phía server từ { seed, count };
+        // lịch sử chat hiện nhãn gọn thay cho prompt tiếng Anh dài.
+        jobSeed = String(eb.seed || '').trim().slice(0, 120);
+        if (!jobSeed) return sendJson(res, 400, { ok: false, error: 'Chưa nhập TỪ KHÓA GỐC để đào sâu.' });
+        var ddN = Math.floor(Number(eb.count) || 30);
+        if (!isFinite(ddN) || ddN <= 0) ddN = 30;
+        ddN = Math.max(5, Math.min(100, ddN));
+        jobType = 'deepdive';
+        original = buildDeepdivePrompt(jobSeed, ddN);
+        displayText = '🔍 Đào sâu từ khóa: "' + jobSeed + '" (khoảng ' + ddN + ' từ khóa)';
+      } else {
+        original = String(eb.prompt || '').trim();
+        if (!original) return sendJson(res, 400, { ok: false, error: 'Prompt rỗng — chưa có nội dung để gửi Muse.' });
+        if (original.length > 4000) original = original.slice(0, 4000);
+        displayText = original;
+      }
+      // FORM TRẢ LỜI MẶC ĐỊNH: khi bật, đoạn form được nối vào cuối prompt
+      // GỬI ĐI (job.prompt — extension gõ nguyên văn vào Muse.ai), áp
+      // dụng cho cả chat thường LẪN job đào sâu. Lịch sử chat chỉ lưu/hiện
+      // prompt GỐC (displayPrompt) cho gọn.
+      var fullPrompt = original;
+      var rf = bridge.replyForm;
+      if (rf && rf.enabled && String(rf.text || '').trim()) {
+        fullPrompt = original + '\n\n' + String(rf.text).trim();
+      }
+      var job = {
+        id: genJobId(), prompt: fullPrompt, displayPrompt: displayText,
+        type: jobType, seed: jobSeed, status: 'queued',
+        createdAt: new Date().toISOString(), startedAt: null, finishedAt: null,
+        ok: null, text: '', keywords: [], groups: null, error: ''
+      };
+      bridge.jobs.push(job);
+      if (bridge.jobs.length > 100) bridge.jobs = bridge.jobs.slice(-100);
+      bridge.history.push({ role: 'user', at: job.createdAt, text: displayText, jobId: job.id, type: jobType, seed: jobSeed });
+      if (bridge.history.length > 120) bridge.history = bridge.history.slice(-120);
+      saveBridge();
+      return sendJson(res, 200, { ok: true, jobId: job.id, status: job.status, type: jobType });
+    }
+
+    // ---- Câu hỏi mẫu TỰ THÊM (templates) + Form trả lời mặc định ----
+    // Lưu bền trong state bridge (ghi atomic) — F5/restart/kill -9 không
+    // mất; chỉ mất khi người dùng tự xóa mẫu / tắt form. 4 mẫu có sẵn nằm
+    // cố định ở phía UI, không lưu ở đây và không xóa được.
+    if (req.method === 'POST' && p === '/api/muse-bridge/templates') {
+      var tb = await readBody(req);
+      var tLabel = String(tb.label || '').trim();
+      var tPrompt = String(tb.prompt || '').trim();
+      if (!tLabel) return sendJson(res, 400, { ok: false, error: 'Chưa nhập NHÃN cho câu hỏi mẫu.' });
+      if (!tPrompt) return sendJson(res, 400, { ok: false, error: 'Chưa nhập NỘI DUNG câu hỏi cho mẫu.' });
+      var tpl = { id: genTplId(), label: tLabel.slice(0, 80), prompt: tPrompt.slice(0, 2000) };
+      bridge.templates.push(tpl);
+      if (bridge.templates.length > 50) bridge.templates = bridge.templates.slice(-50);
+      saveBridge();
+      return sendJson(res, 200, { ok: true, template: tpl, templates: bridge.templates });
+    }
+
+    if (req.method === 'POST' && p === '/api/muse-bridge/templates/update') {
+      var ub = await readBody(req);
+      var uTpl = null;
+      bridge.templates.forEach(function (x) { if (x.id === String(ub.id || '')) uTpl = x; });
+      if (!uTpl) return sendJson(res, 404, { ok: false, error: 'Không tìm thấy câu hỏi mẫu để sửa.' });
+      var uLabel = String(ub.label || '').trim();
+      var uPrompt = String(ub.prompt || '').trim();
+      if (!uLabel) return sendJson(res, 400, { ok: false, error: 'Nhãn mẫu không được để trống.' });
+      if (!uPrompt) return sendJson(res, 400, { ok: false, error: 'Nội dung câu hỏi không được để trống.' });
+      uTpl.label = uLabel.slice(0, 80);
+      uTpl.prompt = uPrompt.slice(0, 2000);
+      saveBridge();
+      return sendJson(res, 200, { ok: true, template: uTpl, templates: bridge.templates });
+    }
+
+    if (req.method === 'POST' && p === '/api/muse-bridge/templates/delete') {
+      var db2 = await readBody(req);
+      var before = bridge.templates.length;
+      bridge.templates = bridge.templates.filter(function (x) { return x.id !== String(db2.id || ''); });
+      if (bridge.templates.length === before) return sendJson(res, 404, { ok: false, error: 'Không tìm thấy câu hỏi mẫu để xóa.' });
+      saveBridge();
+      return sendJson(res, 200, { ok: true, templates: bridge.templates });
+    }
+
+    if (req.method === 'POST' && p === '/api/muse-bridge/reply-form') {
+      var fb = await readBody(req);
+      bridge.replyForm = {
+        enabled: fb.enabled === true,
+        text: String(fb.text || '').slice(0, 2000)
+      };
+      saveBridge();
+      return sendJson(res, 200, { ok: true, replyForm: bridge.replyForm });
+    }
+
+    if (req.method === 'GET' && p === '/api/muse-bridge/next') {
+      bridgeRequeueStale();
+      var nextJob = null;
+      for (var ji = 0; ji < bridge.jobs.length; ji++) {
+        if (bridge.jobs[ji].status === 'queued') { nextJob = bridge.jobs[ji]; break; }
+      }
+      if (!nextJob) return sendJson(res, 200, { ok: true, jobId: null, prompt: null });
+      nextJob.status = 'running';
+      nextJob.startedAt = new Date().toISOString();
+      saveBridge();
+      return sendJson(res, 200, { ok: true, jobId: nextJob.id, prompt: nextJob.prompt });
+    }
+
+    if (req.method === 'POST' && p === '/api/muse-bridge/result') {
+      var zb = await readBody(req);
+      var zjob = null;
+      bridge.jobs.forEach(function (j) { if (j.id === String(zb.jobId || '')) zjob = j; });
+      if (!zjob) return sendJson(res, 404, { ok: false, error: 'Không tìm thấy job ' + String(zb.jobId || '') + ' trong hàng đợi.' });
+      if (zjob.status === 'done' || zjob.status === 'error') {
+        // Extension gửi trùng kết quả (vd mạng chập chờn) — bỏ qua, không ghi lịch sử 2 lần
+        return sendJson(res, 200, { ok: true, jobId: zjob.id, status: zjob.status, duplicate: true });
+      }
+      var zok = zb.ok === true;
+      zjob.ok = zok;
+      zjob.text = zok ? String(zb.text || '') : '';
+      zjob.error = zok ? '' : String(zb.error || 'Extension báo lỗi không rõ lý do');
+      if (zok && zjob.type === 'deepdive') {
+        var parsedDd = parseGroupedKeywords(zjob.text);
+        zjob.groups = parsedDd.groups;
+        zjob.keywords = parsedDd.flat;
+      } else {
+        zjob.groups = null;
+        zjob.keywords = zok ? extractKeywords(zjob.text) : [];
+      }
+      zjob.status = zok ? 'done' : 'error';
+      zjob.finishedAt = new Date().toISOString();
+      bridge.history.push({
+        role: 'assistant', at: zjob.finishedAt, jobId: zjob.id,
+        ok: zok,
+        text: zok ? zjob.text : ('⚠ Lỗi từ extension: ' + zjob.error),
+        keywords: zjob.keywords,
+        groups: zjob.groups || null,
+        type: zjob.type || 'chat',
+        seed: zjob.seed || null
+      });
+      if (bridge.history.length > 120) bridge.history = bridge.history.slice(-120);
+      saveBridge();
+      return sendJson(res, 200, { ok: true, jobId: zjob.id, status: zjob.status, keywordCount: zjob.keywords.length });
+    }
+
+    if (req.method === 'POST' && p === '/api/muse-bridge/heartbeat') {
+      var hb2 = await readBody(req);
+      bridge.heartbeat = {
+        at: new Date().toISOString(),
+        museTabOpen: hb2.museTabOpen === true,
+        loggedIn: (hb2.loggedIn === undefined || hb2.loggedIn === null) ? null : (hb2.loggedIn === true)
+      };
+      saveBridge();
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === 'GET' && p === '/api/muse-bridge/status') {
+      return sendJson(res, 200, bridgePublicStatus());
+    }
+
+    // Xóa chat: xóa LỊCH SỬ chat + các job đã xong/lỗi. Job đang chờ/đang
+    // chạy được GIỮ NGUYÊN để không làm mất việc đang xếp hàng.
+    if (req.method === 'POST' && p === '/api/muse-bridge/clear') {
+      bridge.history = [];
+      bridge.jobs = bridge.jobs.filter(function (j) { return j.status === 'queued' || j.status === 'running'; });
+      saveBridge();
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Trạng thái TẤT CẢ luồng + cảnh báo key dùng chung (banner toàn trang)
+    if (req.method === 'GET' && p === '/api/state') {
+      return sendJson(res, 200, {
+        ok: true,
+        keyAlert: keyAlert,
+        threads: threadOrder.map(function (id) { return publicState(threads[id]); })
+      });
+    }
+
+    // ---- TỰ CẬP NHẬT QUA GITHUB: kiểm tra bản mới ----
+    // Body { repo?, token? }: giá trị truyền vào được ưu tiên hơn giá trị đã
+    // lưu trong config (để người dùng thử repo/token ngay tại ô nhập). Token
+    // KHÔNG bao giờ được trả về trong bất kỳ response nào.
+    if (req.method === 'POST' && p === '/api/update-check') {
+      var ucb = await readBody(req);
+      try {
+        var uchk = await checkUpdate(
+          Object.prototype.hasOwnProperty.call(ucb, 'repo') ? ucb.repo : undefined,
+          Object.prototype.hasOwnProperty.call(ucb, 'token') ? ucb.token : undefined
+        );
+        updateRuntime.lastCheckAt = new Date().toISOString();
+        updateRuntime.lastCheck = { repo: uchk.repo, latestVersion: uchk.latestVersion, hasUpdate: uchk.hasUpdate };
+        return sendJson(res, 200, {
+          ok: true, repo: uchk.repo,
+          currentVersion: uchk.currentVersion, latestVersion: uchk.latestVersion,
+          hasUpdate: uchk.hasUpdate, releaseName: uchk.releaseName,
+          notes: uchk.notes, publishedAt: uchk.publishedAt,
+          checkedAt: updateRuntime.lastCheckAt,
+          message: uchk.hasUpdate
+            ? 'Có bản mới: ' + uchk.latestVersion + ' (đang chạy bản ' + uchk.currentVersion + '). Bấm "Cập nhật ngay" để tải về và thay code.'
+            : 'Đang ở bản mới nhất (' + uchk.currentVersion + ') — repo chưa có bản nào mới hơn.'
+        });
+      } catch (e) {
+        return sendJson(res, 200, { ok: false, errorType: (e && e.errType) || 'unknown', error: String((e && e.message) || e), currentVersion: APP_VERSION });
+      }
+    }
+
+    // ---- TỰ CẬP NHẬT QUA GITHUB: thực hiện cập nhật ----
+    // CHỈ chạy khi KHÔNG có luồng nào đang chạy. Sau khi thay code thành
+    // công, người dùng phải tắt và mở lại server (đợt này không tự restart).
+    if (req.method === 'POST' && p === '/api/update-apply') {
+      var uab = await readBody(req);
+      if (updateRuntime.applying) {
+        return sendJson(res, 200, { ok: false, errorType: 'busy', error: 'Đang có một lần cập nhật khác đang chạy dở — đợi lần đó xong rồi thử lại.' });
+      }
+      var runningList = anyThreadRunning();
+      if (runningList.length) {
+        return sendJson(res, 200, { ok: false, errorType: 'busy', error: 'Đang có luồng đang chạy (' + runningList.join(', ') + ') — hãy Dừng hoặc đợi các luồng chạy xong rồi mới cập nhật, để không làm gián đoạn phiên cào/check ảnh.' });
+      }
+      updateRuntime.applying = true;
+      try {
+        var ures = await applyUpdate(
+          Object.prototype.hasOwnProperty.call(uab, 'repo') ? uab.repo : undefined,
+          Object.prototype.hasOwnProperty.call(uab, 'token') ? uab.token : undefined
+        );
+        return sendJson(res, 200, Object.assign({ ok: true }, ures));
+      } catch (e) {
+        return sendJson(res, 200, { ok: false, errorType: (e && e.errType) || 'unknown', error: String((e && e.message) || e), currentVersion: APP_VERSION });
+      } finally {
+        updateRuntime.applying = false;
+      }
+    }
+
+    if (req.method === 'GET' && p === '/api/config') {
+      return sendJson(res, 200, publicConfig());
+    }
+
+    // Lưu cấu hình: apiKey (1 trường dùng chung) + danh sách luồng đầy đủ.
+    // Mỗi phần tử threads: { id?, cookie?, maxProducts? } — có mặt trường
+    // "cookie" mới ghi đè cookie của luồng đó (kể cả chuỗi rỗng = xóa cookie);
+    // không có trường "cookie" = giữ nguyên cookie đã lưu.
+    if (req.method === 'POST' && p === '/api/config') {
+      var cb = await readBody(req);
+      if (typeof cb.apiKey === 'string' && cb.apiKey.trim()) localConfig.apiKey = cb.apiKey.trim();
+      // Cài đặt tự cập nhật GitHub: repo ghi đè mỗi khi có mặt (kể cả rỗng =
+      // xóa repo); token chỉ ghi đè khi có giá trị mới (để trống = giữ token
+      // đã lưu, giống hệt cách xử lý API key); clearGithubToken=true mới xóa.
+      if (typeof cb.githubRepo === 'string') localConfig.githubRepo = cb.githubRepo.trim();
+      if (typeof cb.githubToken === 'string' && cb.githubToken.trim()) localConfig.githubToken = cb.githubToken.trim();
+      if (cb.clearGithubToken === true) localConfig.githubToken = '';
+      if (typeof cb.autoCheckUpdate === 'boolean') localConfig.autoCheckUpdate = cb.autoCheckUpdate;
+      if (Array.isArray(cb.threads)) {
+        var list = cb.threads.map(function (e) {
+          e = e || {};
+          var id = sanitizeId(e.id);
+          var existing = id ? threads[id] : null;
+          var cookie;
+          if (Object.prototype.hasOwnProperty.call(e, 'cookie')) cookie = String(e.cookie || '');
+          else cookie = existing ? existing.cookie : '';
+          if (!id) id = genThreadId();
+          return {
+            id: id,
+            cookie: cookie,
+            maxProducts: validMaxProducts(e.maxProducts, existing ? existing.maxProducts : '150')
+          };
+        });
+        if (!list.length) list = [{ id: genThreadId(), cookie: '', maxProducts: '150' }];
+        applyConfigThreads(list);
+      } else if (Array.isArray(cb.cookies)) {
+        // Tương thích ngược: client cũ gửi mảng cookies theo vị trí
+        var list2 = cb.cookies.map(function (s, i) {
+          var old = threads[threadOrder[i]];
+          return {
+            id: old ? old.id : genThreadId(),
+            cookie: String(s || ''),
+            maxProducts: old ? old.maxProducts : '150'
+          };
+        });
+        if (!list2.length) list2 = [{ id: genThreadId(), cookie: '', maxProducts: '150' }];
+        applyConfigThreads(list2);
+      } else if (typeof cb.cookie === 'string' && cb.cookie.trim()) {
+        var first = threads[threadOrder[0]];
+        if (first) {
+          first.cookie = cb.cookie;
+          localConfig.threads[0].cookie = cb.cookie;
+        }
+      }
+      if (cb.maxProducts !== undefined && MAX_PRODUCTS_CHOICES.indexOf(String(cb.maxProducts)) !== -1) {
+        // Tương thích ngược: maxProducts toàn cục cũ -> áp cho luồng đầu tiên
+        var ft = threads[threadOrder[0]];
+        if (ft && !Array.isArray(cb.threads)) {
+          ft.maxProducts = String(cb.maxProducts);
+          localConfig.threads[0].maxProducts = String(cb.maxProducts);
+        }
+      }
+      saveConfig();
+      return sendJson(res, 200, publicConfig());
+    }
+
+    // Kiểm tra API key qua GET /api/partner/me của đối tác (không trừ lượt gọi)
+    if (req.method === 'POST' && p === '/api/check-key') {
+      var kb = await readBody(req);
+      var key = (typeof kb.apiKey === 'string' && kb.apiKey.trim()) ? kb.apiKey.trim() : String(localConfig.apiKey || '').trim();
+      if (!key) {
+        return sendJson(res, 400, { ok: false, error: 'Chưa nhập API key. Hãy dán key đối tác (bắt đầu bằng v69_ptn_) vào ô API key trước.' });
+      }
+      if (!/^v69_ptn_[A-Za-z0-9_\-]+$/.test(key) || key.length < 20) {
+        return sendJson(res, 400, { ok: false, error: 'API key sai format: key đối tác thường bắt đầu bằng "v69_ptn_" và dài hơn 20 ký tự. Hãy kiểm tra lại đoạn đã dán (đừng lẫn khoảng trắng/chữ thừa).' });
+      }
+      try {
+        var kctrl = new AbortController();
+        var ktimer = setTimeout(function () { kctrl.abort(); }, 30000);
+        var kres = await fetch(PARTNER_API + '/api/partner/me', {
+          method: 'GET',
+          headers: { 'X-API-Key': key },
+          signal: kctrl.signal
+        });
+        clearTimeout(ktimer);
+        var ktxt = await kres.text();
+        var kdata = null;
+        try { kdata = JSON.parse(ktxt); } catch (e) { kdata = null; }
+        if (kres.status === 401 || kres.status === 403) {
+          var kmsg1 = (kdata && (kdata.message || kdata.error)) || '';
+          setKeyAlert('API key không hợp lệ hoặc đã hết hạn (kiểm tra key trả HTTP ' + kres.status + (kmsg1 ? ': ' + kmsg1 : '') + '). Key dùng chung cho mọi luồng — hãy kiểm tra lại key ở mục 1.');
+          return sendJson(res, 200, { ok: false, error: 'API key không hợp lệ hoặc đã hết hạn (HTTP ' + kres.status + (kmsg1 ? ': ' + kmsg1 : '') + ').' });
+        }
+        if (!kres.ok) {
+          var kmsg = (kdata && (kdata.message || kdata.error)) || '';
+          return sendJson(res, 200, { ok: false, error: 'API đối tác trả HTTP ' + kres.status + (kmsg ? ': ' + kmsg : '') + '. Key có thể sai hoặc đã hết hạn.' });
+        }
+        if (!kdata) return sendJson(res, 200, { ok: false, error: 'API đối tác trả về dữ liệu không đọc được.' });
+        if (kdata.success === false) {
+          return sendJson(res, 200, { ok: false, error: 'API đối tác báo key không hợp lệ: ' + (kdata.message || kdata.error || 'không rõ lý do') });
+        }
+        clearKeyAlert();
+        return sendJson(res, 200, { ok: true, info: summarizeMe(kdata) });
+      } catch (e) {
+        return sendJson(res, 200, { ok: false, error: 'Không gọi được API đối tác để kiểm tra key: ' + ((e && e.message) || e) });
+      }
+    }
+
+    // Kiểm tra cookie của 1 luồng: gọi search-products NHẸ NHẤT có thể
+    // (1 từ khóa, maxProducts=150 là mức nhỏ nhất hiện có) — CHỈ chạy khi
+    // người dùng bấm nút, và tốn 1 lượt cào nhỏ. Phân loại kết quả theo
+    // đúng bảng phân loại lỗi: sống / chết (cookie) / key / quota / chưa kết luận.
+    if (req.method === 'POST' && p === '/api/check-cookie') {
+      var xb = await readBody(req);
+      var xt = findThread(xb.threadId);
+      if (!xt) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để kiểm tra cookie.' });
+      var xlabel = threadLabel(xt);
+      var xkey = String(localConfig.apiKey || '').trim();
+      if (!xkey) {
+        return sendJson(res, 200, { ok: false, verdict: 'key', message: 'Chưa nhập API key dùng chung — nhập key ở mục 1 trước khi kiểm tra cookie.' });
+      }
+      var xcookies = threadCookies(xt);
+      if (!xcookies.length) {
+        return sendJson(res, 200, { ok: false, verdict: 'dead', message: xlabel + ' chưa có cookie nào được lưu — hãy dán cookie vào cụm rồi bấm Lưu cấu hình trước.' });
+      }
+      try {
+        var xr = await callSearchProducts(xkey, {
+          country: 'sg',
+          keywords: ['bag'],
+          cookies: xcookies,
+          maxProducts: 150,
+          sortBy: 'sales',
+          checkCommission: false,
+          onlyWithCommission: false
+        }, PARTNER_PROBE_TIMEOUT_MS);
+        if (xr.data === null) {
+          return sendJson(res, 200, { ok: false, verdict: 'inconclusive', message: 'Chưa kết luận được — biết chắc khi cào thật. (API đối tác trả HTTP ' + xr.httpStatus + ' nhưng dữ liệu không đọc được.)' });
+        }
+        var xlist = findProductArray(xr.data);
+        var xce = classifyPartnerError(xt, {
+          httpStatus: xr.httpStatus, data: xr.data, rawText: xr.rawText,
+          listLen: xlist ? xlist.length : 0
+        });
+        if (xce) {
+          if (xce.type === 'key') { setKeyAlert(xce.message); return sendJson(res, 200, { ok: false, verdict: 'key', message: xce.message }); }
+          if (xce.type === 'cookie') return sendJson(res, 200, { ok: false, verdict: 'dead', message: xce.message });
+          if (xce.type === 'quota') return sendJson(res, 200, { ok: false, verdict: 'quota', message: xce.message });
+          return sendJson(res, 200, { ok: false, verdict: 'inconclusive', message: 'Chưa kết luận được — biết chắc khi cào thật. (' + xce.message + ')' });
+        }
+        var xsummary = (xr.data.summary && typeof xr.data.summary === 'object') ? xr.data.summary : null;
+        var loaded = xsummary ? xsummary.cookies_loaded : null;
+        if ((xlist && xlist.length > 0) || (loaded !== null && loaded !== undefined && Number(loaded) >= 1)) {
+          clearKeyAlert();
+          return sendJson(res, 200, {
+            ok: true, verdict: 'alive',
+            message: 'Cookie của ' + xlabel + ' còn SỐNG — API đối tác nạp được cookie' +
+              (loaded !== null && loaded !== undefined ? ' (' + loaded + ' cookie)' : '') +
+              ' và trả dữ liệu bình thường' + (xlist ? ' (' + xlist.length + ' SP trong lượt kiểm tra)' : '') + '.'
+          });
+        }
+        return sendJson(res, 200, { ok: false, verdict: 'inconclusive', message: 'Chưa kết luận được — biết chắc khi cào thật. (API không báo lỗi nhưng cũng không thấy cookie nào được nạp / không có sản phẩm nào trả về.)' });
+      } catch (e) {
+        return sendJson(res, 200, {
+          ok: false, verdict: 'inconclusive',
+          message: 'Chưa kết luận được — biết chắc khi cào thật. (Không gọi được API đối tác: ' +
+            ((e && e.name === 'AbortError') ? 'quá thời gian chờ ' + Math.round(PARTNER_PROBE_TIMEOUT_MS / 1000) + ' giây' : ((e && e.message) || String(e))) + '.)'
+        });
+      }
+    }
+
+    // Lấy TỪ KHÓA ĐANG HOT của Shopee SG cho 1 luồng: server gọi thẳng
+    // search_suggestion của Shopee (kèm cookie của luồng đó nếu đã lưu —
+    // cookie KHÔNG bao giờ trả về client), lọc bỏ mục tên shop + khử trùng,
+    // rồi LƯU danh sách + thời điểm lấy vào state của luồng (ghi atomic như
+    // mọi state khác — F5/restart/kill -9 không mất).
+    if (req.method === 'POST' && p === '/api/hot-keywords') {
+      var hb = await readBody(req);
+      var ht = findThread(hb.threadId);
+      if (!ht) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để lấy từ khóa hot.' });
+      try {
+        var hkList = await fetchHotKeywords(ht);
+        var hkAt = new Date().toISOString();
+        ht.state.hotKeywords = { fetchedAt: hkAt, list: hkList };
+        saveThreadState(ht);
+        return sendJson(res, 200, { ok: true, threadId: ht.id, fetchedAt: hkAt, count: hkList.length, keywords: hkList });
+      } catch (e) {
+        return sendJson(res, 200, {
+          ok: false,
+          errorType: (e && e.errType) || 'unknown',
+          error: (e && e.message) || String(e)
+        });
+      }
+    }
+
+    if (req.method === 'POST' && p === '/api/run') {
+      var b = await readBody(req);
+      var t = findThread(b.threadId);
+      if (!t) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để chạy. Hãy bấm Lưu cấu hình trước.' });
+      if (t.running) return sendJson(res, 400, { ok: false, error: threadLabel(t) + ' đang có một phiên chạy. Hãy dừng hoặc đợi xong.' });
+      var keywords = [];
+      if (Array.isArray(b.keywords)) keywords = b.keywords;
+      else if (typeof b.keywords === 'string') keywords = b.keywords.split(/\r?\n/);
+      keywords = keywords.map(function (k) { return String(k).trim(); }).filter(Boolean);
+      if (!keywords.length) return sendJson(res, 400, { ok: false, error: 'Chưa nhập từ khóa nào cho ' + threadLabel(t) + '.' });
+      var productType = ['Nội địa', 'Ngoài nước (CB)', 'Cả hai'].indexOf(b.productType) !== -1 ? b.productType : 'Cả hai';
+      var checkConc = Number(b.checkConcurrency);
+      t.state = emptyState();
+      var nowRun = new Date().toISOString();
+      t.state.createdAt = nowRun;
+      t.state.startedAt = nowRun; // mốc bắt đầu PHIÊN — giữ nguyên qua Dừng/Chạy tiếp/restart, chỉ phiên mới mới có mốc mới
+      t.state.input = {
+        keywords: keywords,
+        minSold: Math.max(0, Number(b.minSold) || 0),
+        minCommission: Math.max(0, Number(b.minCommission) || 0),
+        productType: productType,
+        checkLimit: Math.max(0, Number(b.checkLimit) || 0),
+        checkConcurrency: isFinite(checkConc) && checkConc > 0 ? Math.max(1, Math.min(20, Math.floor(checkConc))) : CHECK_CONCURRENCY_DEFAULT,
+        maxProducts: t.maxProducts
+      };
+      addLog(t, 'Tạo phiên mới: ' + keywords.length + ' từ khóa, maxProducts=' + t.maxProducts + ' (theo cấu hình của luồng).');
+      saveThreadState(t);
+      runPipeline(t);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === 'POST' && p === '/api/resume') {
+      var rb = await readBody(req);
+      var rt = findThread(rb.threadId);
+      if (!rt) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để chạy tiếp.' });
+      if (rt.running) return sendJson(res, 400, { ok: false, error: threadLabel(rt) + ' đang chạy rồi.' });
+      if (!rt.state.input) return sendJson(res, 400, { ok: false, error: threadLabel(rt) + ' chưa có phiên nào để chạy tiếp.' });
+      if (rt.state.finished) return sendJson(res, 400, { ok: false, error: 'Phiên của ' + threadLabel(rt) + ' đã hoàn tất.' });
+      var rConc = Number(rb.checkConcurrency);
+      if (isFinite(rConc) && rConc > 0) {
+        rt.state.input.checkConcurrency = Math.max(1, Math.min(20, Math.floor(rConc)));
+      }
+      rt.state.stage = 'running';
+      rt.state.error = '';
+      rt.state.errorType = '';
+      rt.state.errorStage = null;
+      saveThreadState(rt);
+      runPipeline(rt);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // CHẠY LẠI RIÊNG 1 BƯỚC bằng thông số HIỆN TẠI trong các ô nhập:
+    //  - stage 'crawl' : cào lại từ đầu (từ khóa/cookie/maxProducts hiện
+    //    tại); dữ liệu cào mới thay dữ liệu cũ; kết quả check ảnh cũ GIỮ
+    //    NGUYÊN theo URL để tái dùng sau khi lọc lại.
+    //  - stage 'filter': lọc lại từ dữ liệu cào ĐÃ LƯU — TUYỆT ĐỐI không
+    //    gọi API cào — bằng ngưỡng hiện tại (đã bán / hoa hồng / loại SP).
+    //  - stage 'check' : chỉ check link trong tập đã lọc CHƯA có kết quả
+    //    + thử lại các link từng check LỖI (kết quả ok=false bị xóa để
+    //    check lại); link đã có kết quả thật giữ nguyên, không check lại.
+    if (req.method === 'POST' && p === '/api/rerun-stage') {
+      var ub2 = await readBody(req);
+      var ut = findThread(ub2.threadId);
+      if (!ut) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để chạy lại.' });
+      if (ut.running) return sendJson(res, 400, { ok: false, error: threadLabel(ut) + ' đang chạy — hãy bấm Dừng hoặc đợi chạy xong rồi mới chạy lại từng bước.' });
+      var stageName = String(ub2.stage || '');
+      if (stageName !== 'crawl' && stageName !== 'filter' && stageName !== 'check') {
+        return sendJson(res, 400, { ok: false, error: 'Bước chạy lại không hợp lệ (chỉ nhận crawl | filter | check).' });
+      }
+      var ust = ut.state;
+      var concIn = Number(ub2.checkConcurrency);
+      if (stageName === 'crawl') {
+        var kws = [];
+        if (Array.isArray(ub2.keywords)) kws = ub2.keywords;
+        else if (typeof ub2.keywords === 'string') kws = ub2.keywords.split(/\r?\n/);
+        kws = kws.map(function (k) { return String(k).trim(); }).filter(Boolean);
+        if (!kws.length && ust.input && Array.isArray(ust.input.keywords)) kws = ust.input.keywords.slice();
+        if (!kws.length) return sendJson(res, 400, { ok: false, error: 'Chưa nhập từ khóa nào cho ' + threadLabel(ut) + ' để cào lại.' });
+        if (!ust.input) {
+          ust.input = { keywords: [], minSold: 0, minCommission: 0, productType: 'Cả hai', checkLimit: 0, checkConcurrency: CHECK_CONCURRENCY_DEFAULT, maxProducts: ut.maxProducts };
+        }
+        ust.input.keywords = kws;
+        ust.input.maxProducts = ut.maxProducts;
+        if (ub2.minSold !== undefined) ust.input.minSold = Math.max(0, Number(ub2.minSold) || 0);
+        if (ub2.minCommission !== undefined) ust.input.minCommission = Math.max(0, Number(ub2.minCommission) || 0);
+        if (ub2.productType !== undefined && ['Nội địa', 'Ngoài nước (CB)', 'Cả hai'].indexOf(ub2.productType) !== -1) ust.input.productType = ub2.productType;
+        if (isFinite(concIn) && concIn > 0) ust.input.checkConcurrency = Math.max(1, Math.min(20, Math.floor(concIn)));
+        // Reset bước cào + lọc + cờ check.done/hoàn tất; check.results GIỮ NGUYÊN
+        ust.crawl = emptyState().crawl;
+        ust.filter = { done: false, funnel: null, products: [] };
+        ust.check.done = false;
+        ust.finished = false;
+        ust.finishedAt = null;
+        if (!ust.createdAt) ust.createdAt = new Date().toISOString();
+        if (!ust.startedAt) ust.startedAt = ust.createdAt;
+        addLog(ut, '↻ Cào lại từ đầu với ' + kws.length + ' từ khóa hiện tại trong ô nhập (dữ liệu cào cũ bị thay bằng dữ liệu mới; kết quả check ảnh cũ vẫn giữ theo URL để tái dùng sau khi lọc).');
+        saveThreadState(ut);
+        runSingleStage(ut, 'crawl');
+        return sendJson(res, 200, { ok: true });
+      }
+      if (stageName === 'filter') {
+        if (!ust.input || !ust.crawl.done) {
+          return sendJson(res, 400, { ok: false, error: threadLabel(ut) + ' chưa có dữ liệu cào để lọc lại — hãy chạy cào trước.' });
+        }
+        if (ub2.minSold !== undefined) ust.input.minSold = Math.max(0, Number(ub2.minSold) || 0);
+        if (ub2.minCommission !== undefined) ust.input.minCommission = Math.max(0, Number(ub2.minCommission) || 0);
+        if (ub2.productType !== undefined && ['Nội địa', 'Ngoài nước (CB)', 'Cả hai'].indexOf(ub2.productType) !== -1) ust.input.productType = ub2.productType;
+        ust.finished = false;
+        ust.finishedAt = null;
+        addLog(ut, '↻ Lọc lại từ dữ liệu cào đã lưu (KHÔNG gọi API cào) — ngưỡng hiện tại: đã bán ≥ ' + ust.input.minSold + ', hoa hồng ≥ ' + ust.input.minCommission + ' SGD, loại SP: ' + ust.input.productType + '.');
+        saveThreadState(ut);
+        runSingleStage(ut, 'filter');
+        return sendJson(res, 200, { ok: true });
+      }
+      // stageName === 'check'
+      if (!ust.input || !ust.filter.done) {
+        return sendJson(res, 400, { ok: false, error: threadLabel(ut) + ' chưa có kết quả lọc để check ảnh — hãy chạy lọc trước.' });
+      }
+      if (isFinite(concIn) && concIn > 0) ust.input.checkConcurrency = Math.max(1, Math.min(20, Math.floor(concIn)));
+      // Thử lại link từng check LỖI: xóa kết quả ok=false để stageCheck
+      // check lại các link đó; link đã có kết quả thật giữ nguyên.
+      var retryN = 0;
+      Object.keys(ust.check.results).forEach(function (u) {
+        if (ust.check.results[u] && ust.check.results[u].ok === false) { delete ust.check.results[u]; retryN++; }
+      });
+      ust.check.done = false;
+      ust.finished = false;
+      ust.finishedAt = null;
+      addLog(ut, '↻ Check ảnh tiếp: chỉ check các link trong tập đã lọc CHƯA có kết quả' + (retryN ? ', thử lại ' + retryN + ' link từng check lỗi' : '') + ' — link đã có kết quả không check lại.');
+      saveThreadState(ut);
+      runSingleStage(ut, 'check');
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === 'POST' && p === '/api/stop') {
+      var sb = await readBody(req);
+      var st2 = findThread(sb.threadId);
+      if (!st2) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để dừng.' });
+      st2.stopRequested = true;
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Làm mới (xóa phiên) CỦA RIÊNG 1 LUỒNG — luồng khác không bị đụng tới.
+    if (req.method === 'POST' && p === '/api/reset') {
+      var db = await readBody(req);
+      var dt = findThread(db.threadId);
+      if (!dt) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để xóa phiên.' });
+      if (dt.running) return sendJson(res, 400, { ok: false, error: threadLabel(dt) + ' đang chạy, hãy dừng trước khi xóa phiên.' });
+      resetThread(dt);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Xóa phiên của TẤT CẢ luồng (nút ở đầu trang — UI luôn hỏi xác nhận trước)
+    if (req.method === 'POST' && p === '/api/reset-all') {
+      var anyRunning = threadOrder.some(function (id) { return threads[id].running; });
+      if (anyRunning) return sendJson(res, 400, { ok: false, error: 'Đang có luồng chạy — hãy dừng hết trước khi xóa toàn bộ phiên.' });
+      threadOrder.forEach(function (id) { resetThread(threads[id]); });
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Tải Excel ĐÃ LỌC của 1 luồng — đúng 5 cột chuẩn, gồm các SP qua 3 tầng
+    // lọc của LUỒNG ĐÓ. Khả dụng ngay khi lọc xong, không cần chờ check ảnh.
+    if (req.method === 'GET' && p === '/api/export-filtered') {
+      var et = findThread(u.searchParams.get('thread'));
+      if (!et) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để xuất file.' });
+      if (!et.state.filter.done) return sendJson(res, 400, { ok: false, error: threadLabel(et) + ' chưa có kết quả lọc để xuất.' });
+      var faoa = [['name', 'url', 'historical_sold', 'product_type', 'commission_amount']];
+      et.state.filter.products.forEach(function (pr) {
+        faoa.push([
+          pr.name || '',
+          pr.url || '',
+          (pr.historical_sold === null || pr.historical_sold === undefined) ? '' : pr.historical_sold,
+          pr.product_type || '',
+          (pr.commission_amount === null || pr.commission_amount === undefined) ? '' : pr.commission_amount
+        ]);
+      });
+      var fbuf = Buffer.from(XLSX.buildXlsx(faoa));
+      res.writeHead(200, {
+        'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'content-disposition': 'attachment; filename="shopee-da-loc-' + et.id + '.xlsx"',
+        'content-length': fbuf.length
+      });
+      return res.end(fbuf);
+    }
+
+    // Tải file Excel CUỐI của 1 luồng — đúng 6 cột theo mẫu tool Check Ảnh cũ:
+    // shopee_url, item_id, shop_id, title, images (chỉ URL ảnh đầu), description.
+    // CHỈ gồm sản phẩm ĐẠT mức C sau check ảnh CỦA LUỒNG ĐÓ.
+    if (req.method === 'GET' && p === '/api/export') {
+      var xt2 = findThread(u.searchParams.get('thread'));
+      if (!xt2) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để xuất file.' });
+      if (!xt2.state.filter.done) return sendJson(res, 400, { ok: false, error: threadLabel(xt2) + ' chưa có kết quả lọc để xuất.' });
+      var eaoa = [['shopee_url', 'item_id', 'shop_id', 'title', 'images', 'description']];
+      var nPass = 0;
+      xt2.state.filter.products.forEach(function (pr) {
+        var c = xt2.state.check.results[pr.url];
+        if (!c || c.ghi_chu !== 'Đạt') return;
+        var m = /\/product\/(\d+)\/(\d+)/.exec(pr.url || '');
+        var shopId = m ? Number(m[1]) : '';
+        var itemId = m ? Number(m[2]) : '';
+        eaoa.push([pr.url || '', itemId, shopId, c.title || '', c.first_image || '', c.description || '']);
+        nPass++;
+      });
+      if (!nPass) return sendJson(res, 400, { ok: false, error: threadLabel(xt2) + ' chưa có sản phẩm nào ĐẠT sau check ảnh để xuất file cuối.' });
+      var ebuf = Buffer.from(XLSX.buildXlsx(eaoa));
+      res.writeHead(200, {
+        'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'content-disposition': 'attachment; filename="shopee-file-cuoi-' + xt2.id + '.xlsx"',
+        'content-length': ebuf.length
+      });
+      return res.end(ebuf);
+    }
+
+    // Static
+    if (req.method === 'GET') {
+      var rel = p === '/' ? 'index.html' : p.replace(/^\//, '');
+      var file = path.join(PUBLIC_DIR, rel);
+      if (file.indexOf(PUBLIC_DIR) === 0 && fs.existsSync(file) && fs.statSync(file).isFile()) {
+        var ext = path.extname(file).toLowerCase();
+        res.writeHead(200, { 'content-type': MIME[ext] || 'application/octet-stream' });
+        return res.end(fs.readFileSync(file));
+      }
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      return res.end('Không tìm thấy');
+    }
+
+    res.writeHead(405); res.end();
+  } catch (e) {
+    sendJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
+});
+
+initThreads();
+server.listen(PORT, function () {
+  console.log('Shopee Pipeline Demo (đa luồng) đang chạy: http://localhost:' + PORT);
+  threadOrder.forEach(function (id) {
+    var t = threads[id];
+    if (t.state.input && !t.state.finished) {
+      console.log('- ' + threadLabel(t) + ' (' + id + '): có phiên chưa hoàn tất được lưu từ trước — mở web và bấm "Chạy tiếp" trong cụm của luồng để đi tiếp.');
+    }
+  });
+});

@@ -1,0 +1,1720 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shopee Pipeline Demo — Mỗi luồng 1 trang</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; margin: 0; background: #14181f; color: #e8ebef; }
+  .wrap { width: 100%; max-width: 1920px; margin: 0 auto; padding: 24px clamp(16px, 2.5vw, 40px) 56px; }
+  h1 { font-size: clamp(20px, 1.2vw + 12px, 28px); margin: 2px 0 4px; }
+  .sub { color: #9aa5b3; font-size: 13.5px; margin-bottom: 16px; }
+  .card { background: #1d232e; border: 1px solid #2d3646; border-radius: 12px; padding: clamp(16px, 1.5vw, 24px); margin-bottom: 16px; }
+  .card h2 { font-size: 16px; margin: 0 0 6px; }
+  .card .hint { color: #9aa5b3; font-size: 12.5px; margin: 0 0 14px; line-height: 1.5; }
+  label { font-size: 13px; font-weight: 600; display: block; margin-bottom: 5px; color: #cfd6df; }
+  textarea, input, select { width: 100%; padding: 9px 10px; border: 1px solid #3a4557; border-radius: 7px; font-size: 14px; font-family: inherit; background: #171c25; color: #e8ebef; }
+  textarea { resize: vertical; }
+  textarea:focus, input:focus, select:focus { outline: 2px solid #2673dd; outline-offset: 0; border-color: #2673dd; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 12px; }
+  @media (max-width: 1100px) { .grid4 { grid-template-columns: 1fr 1fr; } }
+  .btns { margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  button { padding: 9px 18px; border: 0; border-radius: 7px; font-size: 14px; font-weight: 600; cursor: pointer; color: #fff; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .btn-run { background: #ee4d2d; }
+  .btn-resume { background: #2673dd; }
+  .btn-stop { background: #5b6675; }
+  .btn-export { background: #1e9e62; }
+  .btn-reset { background: #333d4d; color: #dbe2ec; }
+  .btn-small { padding: 6px 12px; font-size: 13px; }
+  .stages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 14px; }
+  @media (max-width: 1500px) { .stages { grid-template-columns: 1fr 1fr; } }
+  .stage { border: 1.5px solid #2d3646; border-radius: 10px; padding: 12px; min-height: 96px; background: #171c25; }
+  .stage .t { font-weight: 700; font-size: 14.5px; margin-bottom: 5px; }
+  .stage .d { font-size: 13px; color: #aeb8c4; line-height: 1.55; }
+  .stage.st-wait { opacity: .72; }
+  .stage.st-running { border-color: #2673dd; background: #16233a; }
+  .stage.st-done { border-color: #1e9e62; background: #12291d; }
+  .stage.st-error { border-color: #d92d20; background: #331714; }
+  .stage.st-stopped { border-color: #f0a020; background: #33270e; }
+  .badge { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 20px; margin-left: 6px; vertical-align: middle; color: #fff; }
+  .b-wait { background: #4a5568; }
+  .b-running { background: #2673dd; }
+  .b-done { background: #1e9e62; }
+  .b-error { background: #d92d20; }
+  .b-stopped { background: #f0a020; }
+  .err-box { display: none; border-radius: 8px; padding: 11px 14px; font-size: 13.5px; margin-top: 14px; line-height: 1.55; background: #331714; border: 1px solid #7a2d24; color: #f3c1bb; }
+  .err-box .etype { display: inline-block; font-weight: 700; font-size: 12px; padding: 1px 9px; border-radius: 20px; background: #7a2d24; color: #ffd9d4; margin-right: 8px; vertical-align: middle; }
+  .err-box.et-warn { background: #33270e; border-color: #8a6a1f; color: #f3d9a4; }
+  .err-box.et-warn .etype { background: #8a6a1f; color: #fff3d6; }
+  .warn { background: #331714; border: 1px solid #7a2d24; color: #f3c1bb; border-radius: 7px; padding: 9px 11px; font-size: 12.5px; line-height: 1.55; margin-top: 14px; }
+  .keyinfo { font-size: 13px; line-height: 1.6; margin-top: 8px; }
+  .funnel { font-size: 14px; color: #e8ebef; }
+  .funnel b { color: #ff7a59; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { border-bottom: 1px solid #2a3242; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #232b38; position: sticky; top: 0; color: #cfd6df; }
+  .tbl-wrap { max-height: 480px; max-width: 100%; overflow: auto; -webkit-overflow-scrolling: touch; border: 1px solid #2a3242; border-radius: 8px; margin-top: 12px; }
+  .tbl-wrap table { min-width: 920px; }
+  td.desc { max-width: 260px; white-space: pre-wrap; word-break: break-word; }
+  td.name { max-width: 220px; word-break: break-word; }
+  td a { color: #6aa5ec; text-decoration: none; word-break: break-all; }
+  .ok { color: #3ecf7a; font-weight: 700; }
+  .no { color: #ff6b5e; }
+  .muted { color: #8b96a5; font-size: 12.5px; }
+  .log-box { background: #0d1117; color: #d7e0ee; border: 1px solid #2a3242; border-radius: 8px; padding: 10px 14px; font-family: Consolas, Menlo, monospace; font-size: 12.5px; line-height: 1.65; max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin-top: 12px; }
+  .log-box .lt { color: #66738a; }
+  /* Tóm tắt thẻ công đoạn: số liệu chính nổi bật, ghi chú chung nhỏ/mờ,
+     chi tiết dài nằm trong mục "Xem chi tiết" thu gọn (mặc định đóng) */
+  .stage { min-height: 0; }
+  .stage-actions { margin-top: 9px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .stage .d .kv { font-size: 13.5px; color: #dbe2ec; line-height: 1.6; }
+  .stage .d .kv b { color: #fff; }
+  .note-line { font-size: 12px; color: #8b96a5; margin-top: 3px; line-height: 1.5; }
+  .warnline { color: #f5b04c; font-size: 12.5px; line-height: 1.55; margin-top: 3px; }
+  details.det { margin-top: 8px; border-top: 1px dashed #2d3646; padding-top: 6px; }
+  details.det summary { cursor: pointer; font-size: 12.5px; color: #9aa5b3; list-style: none; }
+  details.det summary::-webkit-details-marker { display: none; }
+  details.det summary::before { content: '▸ '; }
+  details.det[open] summary::before { content: '▾ '; }
+  details.det summary:hover { color: #cfd6df; }
+  .det-body { margin-top: 6px; font-size: 12.5px; color: #aeb8c4; line-height: 1.6; word-break: break-word; }
+  /* Thanh tiến độ mỏng cho thẻ Cào khi đang cào từng từ khóa */
+  .pbar { height: 6px; background: #232b38; border-radius: 4px; overflow: hidden; margin-top: 7px; }
+  .pbar .pfill { height: 100%; background: #2673dd; border-radius: 4px; transition: width .4s ease; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .chip { background: #232b38; border: 1px solid #2d3646; border-radius: 20px; padding: 2px 10px; font-size: 12.5px; color: #cfd6df; }
+  /* Panel Từ khóa đang hot — nằm ngay dưới ô từ khóa của mỗi luồng */
+  .hot-panel { margin-top: 10px; border: 1px solid #2d3646; border-radius: 10px; padding: 12px; background: #141a23; }
+  .hot-head { font-size: 13.5px; font-weight: 700; margin-bottom: 8px; line-height: 1.5; }
+  .hot-chips { gap: 7px; margin-top: 0; }
+  label.hot-chip { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 4px 11px 4px 8px; font-weight: 400; margin: 0; }
+  .hot-chip input { width: auto; margin: 0; padding: 0; accent-color: #ee4d2d; }
+  .hot-chip .rk { color: #8b96a5; font-size: 11.5px; font-weight: 700; }
+  .hot-ctrls { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 11px; align-items: center; }
+  .hot-msg { font-size: 13px; line-height: 1.55; margin-top: 8px; min-height: 18px; }
+  .log-more { margin-top: 6px; }
+  .log-more button { background: #232b38; color: #9aa5b3; border: 1px solid #2d3646; padding: 3px 12px; font-size: 12px; border-radius: 20px; font-weight: 600; cursor: pointer; }
+  .log-more button:hover { color: #e8ebef; border-color: #3a4557; }
+  #globalAlerts .ga-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  code { background: #0d1117; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  /* Cụm luồng (trang của 1 luồng) */
+  .thread-head-main { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .thread-name { font-size: 17px; font-weight: 700; color: #ff7a59; margin: 0; }
+  .btn-del { background: #333d4d; color: #f3c1bb; padding: 5px 13px; font-size: 13px; border-radius: 6px; }
+  .btn-del:disabled { opacity: .35; cursor: not-allowed; }
+  /* Khu vực thông báo chung — nằm trong khối sticky, thấy được từ MỌI tab */
+  .sticky-top { position: sticky; top: 0; z-index: 50; background: #14181f; padding-top: 4px; }
+  #globalAlerts { display: none; }
+  #globalAlerts .ga-key { background: #4a130d; border: 1.5px solid #d92d20; color: #ffd9d4; border-radius: 10px; padding: 12px 15px; font-size: 14px; line-height: 1.55; margin-bottom: 8px; }
+  #globalAlerts .ga-line { background: #33270e; border: 1px solid #8a6a1f; color: #f3d9a4; border-radius: 8px; padding: 8px 13px; font-size: 13.5px; line-height: 1.5; margin-bottom: 6px; cursor: pointer; }
+  #globalAlerts .ga-line:hover { border-color: #f0a020; }
+  .ck-result { font-size: 13px; line-height: 1.55; margin-top: 7px; min-height: 18px; }
+  /* Tab Chat Bot Muse — khung chat lái phiên muse.ai qua extension */
+  .chat-box { display: flex; flex-direction: column; gap: 9px; max-height: 520px; overflow: auto; border: 1px solid #2a3242; border-radius: 10px; padding: 14px; background: #141a23; margin-top: 12px; }
+  .chat-box .empty { color: #8b96a5; font-size: 13px; text-align: center; padding: 12px 0; }
+  .msg { max-width: 86%; padding: 9px 13px; border-radius: 12px; font-size: 13.5px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+  .msg .who { display: block; font-size: 11.5px; font-weight: 700; color: #8b96a5; margin-bottom: 3px; }
+  .msg.me { align-self: flex-end; background: #6e3410; border: 1px solid #a35a1b; border-bottom-right-radius: 3px; }
+  .msg.ai { align-self: flex-start; background: #232b38; border: 1px solid #2d3646; border-bottom-left-radius: 3px; }
+  .msg.ai.err { background: #331714; border-color: #7a2d24; color: #f3c1bb; }
+  .kw-block { margin-top: 10px; border-top: 1px dashed #3a4557; padding-top: 9px; }
+  .kw-block .kw-title { font-size: 12.5px; font-weight: 700; color: #cfd6df; margin-bottom: 6px; }
+  .kw-ctrls { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 9px; align-items: center; }
+  .kw-ctrls select { width: auto; min-width: 130px; padding: 6px 8px; font-size: 13px; }
+  .kw-push-msg { font-size: 12.5px; margin-top: 6px; min-height: 16px; }
+  .chat-input-row { display: flex; gap: 9px; margin-top: 12px; align-items: stretch; }
+  .chat-input-row textarea { flex: 1; }
+  .chat-input-row .col { display: flex; flex-direction: column; gap: 8px; }
+  .preset-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+  .preset-row button { background: #232b38; border: 1px solid #3a4557; color: #e8ebef; padding: 7px 13px; font-size: 13px; }
+  .preset-row button:hover { border-color: #ee4d2d; color: #ff7a59; }
+  .preset-custom { display: inline-flex; align-items: stretch; gap: 0; }
+  .preset-custom .preset-main { border-radius: 7px 0 0 7px; border-right: 0; background: #2a2410; border-color: #8a6a1f; }
+  .preset-custom .mini-btn { background: #232b38; border: 1px solid #3a4557; color: #9aa5b3; padding: 7px 8px; font-size: 12px; border-radius: 0; }
+  .preset-custom .mini-btn:last-child { border-radius: 0 7px 7px 0; }
+  .preset-custom .mini-btn:hover { color: #e8ebef; border-color: #ee4d2d; }
+  .tpl-block { margin-top: 12px; border: 1px solid #2d3646; border-radius: 10px; padding: 12px; background: #141a23; }
+  .dd-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .dd-group { margin-top: 9px; }
+  .dd-group-head { font-size: 12.5px; margin-bottom: 4px; display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+  .dd-group-head .gname { font-weight: 700; color: #cfd6df; }
+  .mini-link { background: none; border: 0; color: #6aa5ec; cursor: pointer; font-size: 12px; padding: 1px 3px; font-weight: 600; }
+  .mini-link:hover { color: #ff7a59; }
+  /* Thanh tab: mỗi luồng 1 trang riêng */
+  .tabbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: stretch; border-bottom: 2px solid #2d3646; padding-bottom: 0; margin-bottom: 16px; }
+  .tab-btn { background: #1d232e; color: #aeb8c4; border: 1px solid #2d3646; border-bottom: 0; border-radius: 9px 9px 0 0; padding: 9px 16px; font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; }
+  .tab-btn:hover { color: #e8ebef; }
+  .tab-btn.active { background: #1d232e; color: #ff7a59; border-color: #3a4557; box-shadow: inset 0 -3px 0 #14181f, 0 -1px 0 #3a4557; position: relative; top: 2px; padding-bottom: 11px; }
+  .tab-btn .dot { width: 9px; height: 9px; border-radius: 50%; background: #4a5568; flex: none; }
+  .tab-btn.st-running .dot { background: #2673dd; animation: pulse 1.1s infinite; }
+  .tab-btn.st-done .dot { background: #1e9e62; }
+  .tab-btn.st-stopped .dot { background: #f0a020; }
+  .tab-btn.st-error .dot { background: #d92d20; }
+  .tab-btn .tab-warn { display: none; color: #ff6b5e; font-weight: 800; font-size: 14px; }
+  .tab-btn.st-error .tab-warn { display: inline; }
+  .tab-btn.tab-add { background: transparent; border: 1.5px dashed #3a4557; color: #3ecf7a; }
+  .tab-btn.tab-add:hover { border-color: #1e9e62; color: #3ecf7a; }
+  @keyframes pulse { 0% { opacity: 1; } 50% { opacity: .35; } 100% { opacity: 1; } }
+  .tab-page { display: none; }
+  .tab-page.active { display: block; }
+  /* ===== RESPONSIVE — full màn hình, thích ứng mọi kích cỡ =====
+     Khung trang fluid: width 100%, max-width 1920px, padding hai bên
+     clamp(16px, 2.5vw, 40px) — màn 1920+ nội dung trải rộng, không còn
+     cột hẹp ở giữa. Các mốc bề rộng đã dùng:
+       > 1500px        : rất rộng — thẻ công đoạn 4 cột, ô thông số 4 cột
+       1101–1500px     : vừa — thẻ công đoạn 2x2, ô thông số 4 cột
+       861–1100px      : nhỏ — thẻ 2x2, ô thông số 2 cột, cookie 2 cột
+       641–860px       : máy tính bảng — cookie 1 cột, thanh tab cuộn ngang
+       <= 640px        : điện thoại — mọi lưới 1 cột, nút cao tối thiểu 40px */
+  @media (max-width: 860px) {
+    .tabbar { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: thin; padding-bottom: 4px; }
+    .tab-btn { flex: 0 0 auto; white-space: nowrap; }
+  }
+  @media (max-width: 640px) {
+    .wrap { padding: 16px 12px 44px; }
+    .stages { grid-template-columns: 1fr; }
+    .grid4 { grid-template-columns: 1fr; }
+    .card { padding: 14px; }
+    h1 { font-size: 20px; }
+    button { min-height: 40px; }
+    .tab-btn { padding: 9px 12px; }
+    .btns { gap: 8px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🛒 Shopee Pipeline Demo — Đa luồng</h1>
+  <div class="sub">Mỗi <b>Luồng</b> là 1 phiên chạy độc lập (cookie riêng, từ khóa riêng, ngưỡng lọc riêng) và có <b>trang riêng</b> — bấm vào tab của luồng để mở trang của nó: tự cào → tự lọc 3 tầng → tự check ảnh → tải file. Các luồng chạy đồng thời được, chuyển tab không làm gián đoạn luồng đang chạy. API key dùng chung cho mọi luồng.</div>
+
+  <!-- Khối dính trên cùng: thông báo chung + thanh tab — thấy được từ MỌI tab -->
+  <div class="sticky-top">
+    <div id="globalAlerts"></div>
+    <div class="tabbar" id="tabbar">
+      <button type="button" class="tab-btn" id="tabConfig">🔑 Kết nối API</button>
+      <button type="button" class="tab-btn" id="tabClaude">🤖 Chat Bot Muse</button>
+      <span id="threadTabs" style="display:contents"></span>
+      <button type="button" class="tab-btn tab-add" id="btnAddThread">＋ Thêm luồng</button>
+    </div>
+  </div>
+
+  <div id="pages">
+    <!-- ============ TRANG: KẾT NỐI API (dùng chung) ============ -->
+    <div class="tab-page" id="page-config">
+      <div class="card">
+        <h2>Kết nối API đối tác</h2>
+        <p class="hint">API key <b>nhập 1 lần, dùng chung cho mọi luồng</b>. Key chỉ lưu trong file
+          <code>config.local.json</code> ngay trên máy này — tuyệt đối không chia sẻ file đó.</p>
+        <div>
+          <label>API key đối tác (viet69.phmax.vn) — dùng chung cho mọi luồng</label>
+          <input id="apiKey" type="password" placeholder="v69_ptn_..." autocomplete="off">
+          <div class="muted" id="keyStatus" style="margin-top:5px">Chưa lưu key trên máy này.</div>
+          <div class="btns" style="margin-top:8px">
+            <button class="btn-resume btn-small" id="btnCheckKey" type="button">🔑 Kiểm tra key</button>
+            <span class="muted">(gọi thử /api/partner/me — không trừ lượt cào)</span>
+          </div>
+          <div class="keyinfo" id="keyInfo"></div>
+        </div>
+        <div class="btns">
+          <button class="btn-run btn-small" id="btnSaveCfg" type="button">💾 Lưu cấu hình (key + các luồng)</button>
+          <span class="muted">Key để trống khi Lưu = giữ key đã lưu. Cookie của luồng nào chỉ cập nhật khi bạn đã sửa ô cookie trong trang của luồng đó.</span>
+        </div>
+        <div class="warn">
+          ⚠ <b>Bảo mật:</b> key và cookie là bí mật như mật khẩu. Cookie đã dán vào chat / nơi công cộng thì coi như đã lộ — hãy đăng xuất Shopee rồi đăng nhập lại để cấp cookie mới.
+          KHÔNG gửi file <code>config.local.json</code> cho bất kỳ ai, không đưa lên mạng/GitHub.
+        </div>
+        <div class="btns" style="margin-top:16px; border-top:1px solid #2d3646; padding-top:14px">
+          <button class="btn-reset" id="btnResetAll" type="button">🗑 Xóa phiên tất cả luồng</button>
+          <span class="muted">Chỉ xóa kết quả chạy của mọi luồng — cookie và key đã lưu vẫn giữ nguyên. Dữ liệu mọi luồng được lưu tự động xuống đĩa: tắt máy/mất điện mở lại vẫn còn, bấm Chạy tiếp là đi tiếp.</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>🔄 Cập nhật tự động qua GitHub</h2>
+        <p class="hint">Phiên bản hiện tại của demo trên máy này: <b id="appVersion">…</b>.
+          Bản mới được phát hành trên GitHub dưới dạng <b>Release</b> (tag là số phiên bản, đính kèm file
+          <code>shopee-pipeline-demo.zip</code>). Cập nhật chỉ thay <b>file code</b> —
+          <code>config.local.json</code> và thư mục <code>state/</code> (key, cookie, dữ liệu chạy) <b>không bao giờ bị đụng vào</b>;
+          code cũ được sao lưu vào thư mục <code>backup/</code> (giữ 3 bản gần nhất) và bản mới lỗi cú pháp sẽ tự khôi phục bản cũ.
+          Sau khi cập nhật xong phải <b>tắt server rồi mở lại</b> mới chạy code mới.</p>
+        <div>
+          <label>Repo GitHub (dạng owner/tên-repo)</label>
+          <input id="ghRepo" type="text" placeholder="vd: ten-ban/shopee-pipeline-demo" autocomplete="off">
+        </div>
+        <div style="margin-top:10px">
+          <label>GitHub Token — chỉ cần khi repo để Private (token có quyền đọc nội dung repo)</label>
+          <input id="ghToken" type="password" placeholder="github_pat_... hoặc ghp_..." autocomplete="off">
+          <div class="muted" id="ghTokenStatus" style="margin-top:5px">Chưa lưu token trên máy này (repo Public thì không cần token).</div>
+        </div>
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-top:12px">
+          <input type="checkbox" id="ghAutoCheck" style="width:auto; margin:0"> Tự kiểm tra cập nhật khi mở web
+        </label>
+        <div class="btns" style="margin-top:10px">
+          <button class="btn-resume btn-small" id="btnUpdateCheck" type="button">🔍 Kiểm tra cập nhật</button>
+          <button class="btn-run btn-small" id="btnUpdateApply" type="button" style="display:none">⬇ Cập nhật ngay</button>
+        </div>
+        <div class="keyinfo" id="updateStatus"></div>
+      </div>
+    </div>
+    <!-- ============ TRANG: CHAT BOT CLAUDE (lái phiên muse.ai) ============ -->
+    <div class="tab-page" id="page-claude">
+      <div class="card">
+        <h2>🤖 Chat Bot Muse AI — kết nối trực tiếp phiên Web Muse.ai</h2>
+        <p class="hint">Xin từ khoá theo ngành từ Muse.ai rồi <b>đẩy thẳng sang ô từ khóa của luồng</b> để cào.
+          Cơ chế: demo ở localhost <b>không tự chạm được vào trang muse.ai</b> — cần extension cầu nối
+          <code>muse-bridge-extension</code> chạy trên tab Muse.ai <b>đã đăng nhập của chính bạn</b>: extension nhận prompt
+          từ demo, gõ vào khung chat Muse.ai, chờ trả lời xong rồi gửi kết quả về đây. Đây là cơ chế
+          <b>không chính thống</b> (tự động hoá giao diện web) — đọc kỹ cảnh báo trong HUONG-DAN.md trước khi dùng.</p>
+        <div class="keyinfo" id="claudeStatus">Đang kiểm tra kết nối extension…</div>
+        <div class="warn" id="claudeSetup" style="display:none">
+          <b>Chưa thấy extension kết nối.</b> Làm 2 bước sau:<br>
+          1) Cài extension: mở <code>chrome://extensions</code> → bật <b>Chế độ nhà phát triển (Developer mode)</b> →
+          bấm <b>Load unpacked</b> → chọn thư mục <code>muse-bridge-extension</code> trong thư mục demo này.<br>
+          2) Mở sẵn <b>1 tab https://muse.ai</b> và <b>đăng nhập</b> tài khoản Muse của bạn trong tab đó — giữ tab mở khi chat.
+        </div>
+        <div class="tpl-block">
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-bottom:6px">
+            <input type="checkbox" id="replyFormEnabled" style="width:auto; margin:0"> Form trả lời mặc định — đang <span id="replyFormState">tắt</span>
+          </label>
+          <textarea id="replyFormText" rows="2" placeholder="VD: Trả lời dạng danh sách đánh số, tiếng Anh, không giải thích thêm."></textarea>
+          <div class="muted" style="margin-top:5px">Khi bật, đoạn form này được <b>tự nối vào cuối MỌI prompt gửi đi</b> (gõ tay hay bấm nút mẫu). Lịch sử chat chỉ hiện prompt gốc của bạn cho gọn — Muse.ai vẫn nhận đủ cả phần form. Form được lưu bền trên máy này.</div>
+          <div class="muted" id="replyFormMsg" style="min-height:16px"></div>
+        </div>
+        <div class="preset-row">
+          <button type="button" data-preset="household">✨ Xin 30 từ khoá Gia dụng SG</button>
+          <button type="button" data-preset="electrical">⚡ Xin 30 từ khoá Thiết bị điện SG</button>
+          <button type="button" data-preset="beauty">💄 Xin 30 từ khoá Mỹ phẩm SG</button>
+          <button type="button" data-preset="mombaby">👶 Xin 30 từ khoá Mẹ &amp; Bé SG</button>
+          <span id="claudeCustomPresets" style="display:contents"></span>
+        </div>
+        <div class="tpl-block">
+          <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">＋ Câu hỏi mẫu của bạn</div>
+          <div class="muted" style="margin-bottom:8px">Tự thêm nút mẫu riêng: nhập <b>nhãn nút</b> + <b>nội dung câu hỏi đầy đủ</b> rồi bấm Thêm — nút mới hiện ngay cùng hàng với 4 nút có sẵn (4 nút có sẵn là cố định, không sửa/xóa được). Mẫu của bạn có nút ✎ sửa và × xóa nhỏ bên cạnh, được lưu bền trên máy này.</div>
+          <input id="tplLabel" placeholder="Nhãn nút — VD: Xin 30 từ khoá Đồ chơi SG">
+          <textarea id="tplPrompt" rows="2" placeholder="Nội dung câu hỏi đầy đủ sẽ gửi cho Muse.ai — VD: Give me a numbered list of 30 toy keywords on Shopee Singapore (English only, no explanation)" style="margin-top:8px"></textarea>
+          <div class="btns" style="margin-top:8px">
+            <button class="btn-resume btn-small" id="btnTplAdd" type="button">＋ Thêm câu hỏi mẫu</button>
+            <button class="btn-reset btn-small" id="btnTplCancel" type="button" style="display:none">Hủy sửa</button>
+            <span class="muted" id="tplMsg"></span>
+          </div>
+        </div>
+        <div class="tpl-block">
+          <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">🔍 Đào sâu từ khóa</div>
+          <div class="muted" style="margin-bottom:8px">Từ <b>1 từ khóa gốc</b>, nhờ Muse.ai mở rộng thành list từ khóa <b>liên quan / long-tail</b> theo nhóm chủ đề để có thêm từ khóa đem đi cào. Lưu ý: đây là list do Muse.ai nghĩ ra theo hiểu biết của nó — <b>không phải dữ liệu lượt tìm kiếm thật của Shopee</b>; từ nào cào ra sản phẩm/hoa hồng hay không thì phải cào thử mới biết.</div>
+          <div class="dd-row">
+            <input id="ddSeed" placeholder="Từ khóa gốc — VD: steam mop" style="flex:1; min-width:180px">
+            <input id="ddCount" type="number" min="5" max="100" step="1" value="30" title="Số lượng từ khóa mong muốn" style="width:96px">
+            <button class="btn-run btn-small" id="btnDeepdive" type="button">🔍 Đào sâu</button>
+          </div>
+          <div class="muted" id="ddMsg" style="min-height:16px; margin-top:6px"></div>
+        </div>
+        <div class="muted" id="claudeQueue" style="margin-top:9px"></div>
+        <div class="chat-box" id="claudeChat"><div class="empty">Chưa có cuộc trò chuyện nào — gõ prompt bên dưới hoặc bấm 1 nút xin từ khoá ở trên.</div></div>
+        <div class="chat-input-row">
+          <textarea id="claudeInput" rows="2" placeholder="Chat trực tiếp với Muse.ai… (VD: Find 30 pet supply keywords for Shopee Singapore) — Enter để gửi, Shift+Enter để xuống dòng"></textarea>
+          <div class="col">
+            <button class="btn-run" id="btnClaudeSend" type="button">Gửi</button>
+            <button class="btn-reset btn-small" id="btnClaudeClear" type="button">Xóa chat</button>
+          </div>
+        </div>
+        <div class="muted" style="margin-top:8px">Prompt được xếp vào HÀNG ĐỢI trên server demo — extension xử lý lần lượt từng prompt. Lịch sử chat lưu bền trong <code>state/muse-bridge.json</code>: tắt máy mở lại vẫn còn, chỉ mất khi bấm <b>Xóa chat</b>.</div>
+      </div>
+    </div>
+    <!-- Các trang luồng được JS dựng vào đây -->
+  </div>
+</div>
+
+<script>
+var $ = function (id) { return document.getElementById(id); };
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function trunc(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; }
+function fmtDur(ms) {
+  if (!isFinite(ms) || ms < 0) ms = 0;
+  var s = Math.floor(ms / 1000);
+  var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+  function p2(n) { return (n < 10 ? '0' : '') + n; }
+  return (h > 0 ? p2(h) + ':' : '') + p2(m) + ':' + p2(ss);
+}
+// Tổng thời gian dễ đọc: < 60 giây -> "X giây"; < 60 phút -> "X phút Y giây";
+// >= 1 giờ -> "X giờ Y phút".
+function fmtDurHuman(ms) {
+  if (!isFinite(ms) || ms < 0) ms = 0;
+  var s = Math.floor(ms / 1000);
+  if (s < 60) return s + ' giây';
+  var m = Math.floor(s / 60);
+  if (m < 60) return m + ' phút ' + (s % 60) + ' giây';
+  return Math.floor(m / 60) + ' giờ ' + (m % 60) + ' phút';
+}
+// Giờ dạng HH:MM:SS; withDate=true thì kèm ngày ngắn "D/M" phía trước.
+function fmtClock(d, withDate) {
+  function p2(n) { return (n < 10 ? '0' : '') + n; }
+  var t = p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+  return withDate ? (d.getDate() + '/' + (d.getMonth() + 1) + ' ' + t) : t;
+}
+function sameDay(a, b) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+function post(url, body) {
+  return fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body || {})
+  }).then(function (r) { return r.json(); });
+}
+function clampConc(v) {
+  var n = Number(v);
+  if (!isFinite(n) || n <= 0) return 5;
+  return Math.max(1, Math.min(20, Math.floor(n)));
+}
+
+// Gộp các từ khóa ĐÃ CHỌN trong panel hot vào nội dung ô từ khóa: mỗi từ
+// thêm vào là 1 dòng mới ở cuối ô; KHỬ TRÙNG không phân biệt hoa thường
+// với các dòng đã có trong ô và với chính các từ trong cùng lô chọn.
+// Trả { text, added, skipped } — text là nội dung ô mới (không đổi nếu
+// không thêm được từ nào).
+function mergeHotKeywords(existingText, selected) {
+  var seen = {};
+  String(existingText || '').split(/\r?\n/).forEach(function (s) {
+    var k = s.trim().toLowerCase();
+    if (k) seen[k] = true;
+  });
+  var added = 0, skipped = 0, toAdd = [];
+  (selected || []).forEach(function (kw) {
+    var v = String(kw || '').trim();
+    if (!v) return;
+    var k = v.toLowerCase();
+    if (seen[k]) { skipped++; return; }
+    seen[k] = true;
+    toAdd.push(v);
+    added++;
+  });
+  var text = String(existingText || '');
+  if (toAdd.length) {
+    var base = text.replace(/[\r\n\s]+$/, '');
+    text = base ? (base + '\n' + toAdd.join('\n')) : toAdd.join('\n');
+  }
+  return { text: text, added: added, skipped: skipped };
+}
+
+var ERR_LABEL = {
+  cookie: 'Cookie hết hạn / không hợp lệ',
+  key: 'API key không hợp lệ',
+  quota: 'Hết hạn mức',
+  network: 'API đối tác không phản hồi',
+  check: 'Lỗi check ảnh',
+  unknown: 'Lỗi'
+};
+var ERR_SUMMARY = {
+  cookie: 'cookie hết hạn hoặc không hợp lệ — dán cookie mới vào luồng này rồi bấm Chạy tiếp.',
+  key: 'API key không hợp lệ hoặc đã hết hạn — kiểm tra lại key ở tab Kết nối API.',
+  quota: 'đã hết hạn mức cào của gói hôm nay.',
+  network: 'API đối tác không phản hồi — thử Chạy tiếp sau ít phút.',
+  check: 'lỗi ở khâu check ảnh — kết quả đã check vẫn được giữ, bấm Chạy tiếp để check phần còn lại.',
+  unknown: ''
+};
+
+// ------------------------- TAB / TRANG -------------------------
+// Mỗi luồng = 1 tab + 1 trang riêng. Tab đang mở được nhớ trong
+// localStorage (khóa TAB_LS_KEY) theo id luồng — F5/mở lại là quay về
+// đúng tab cũ. Chuyển tab chỉ ẩn/hiện DOM, KHÔNG đụng vào phiên chạy
+// phía server nên luồng ở tab khác vẫn chạy bình thường.
+var TAB_LS_KEY = 'shopeePipelineActiveTabV1';
+var activeCluster = null; // null = đang ở tab Kết nối API hoặc tab Chat Bot Muse
+var activePageKey = 'config'; // 'config' | 'claude' | tid của luồng — để nhớ tab qua F5
+
+function saveActiveTab() {
+  try {
+    localStorage.setItem(TAB_LS_KEY, activeCluster ? (activeCluster.tid || '') : activePageKey);
+  } catch (e) {}
+}
+function readSavedTab() {
+  try { return localStorage.getItem(TAB_LS_KEY); } catch (e) { return null; }
+}
+// c: null = tab Kết nối API; 'claude' = tab Chat Bot Muse; object = cụm luồng
+function selectTab(c) {
+  var isClaude = (c === 'claude');
+  activeCluster = (c && !isClaude) ? c : null;
+  activePageKey = isClaude ? 'claude' : (activeCluster ? (activeCluster.tid || 'config') : 'config');
+  $('tabConfig').classList.toggle('active', !c);
+  $('tabClaude').classList.toggle('active', isClaude);
+  $('page-config').classList.toggle('active', !c);
+  $('page-claude').classList.toggle('active', isClaude);
+  clusterList.forEach(function (x) {
+    var on = x === c;
+    x.els.tab.classList.toggle('active', on);
+    x.root.classList.toggle('active', on);
+  });
+  saveActiveTab();
+  window.scrollTo(0, 0);
+}
+$('tabConfig').onclick = function () { selectTab(null); };
+$('tabClaude').onclick = function () { selectTab('claude'); refreshBridge(); };
+
+// ------------------------- CỤM LUỒNG (trang riêng) -------------------------
+
+var LS_KEY = 'shopeePipelineThreadsV1';
+var clusterList = [];
+var tempCounter = 0;
+
+var CLUSTER_HTML =
+  '<div class="thread-head-main">' +
+    '<h2 class="thread-name">Luồng</h2>' +
+    '<button type="button" class="btn-del" title="Xóa luồng này">× Xóa luồng</button>' +
+  '</div>' +
+  '<div class="grid2">' +
+    '<div>' +
+      '<label>Cookie Shopee của luồng này</label>' +
+      '<textarea class="f-cookie" rows="3" placeholder="Dán cookie Shopee — nếu có proxy thì viết dạng: cookie | host:port:user:pass"></textarea>' +
+      '<div class="muted f-cookie-status" style="margin-top:5px">Chưa lưu cookie trên máy này.</div>' +
+      '<div class="btns" style="margin-top:8px">' +
+        '<button class="btn-resume btn-small f-check-cookie" type="button">🍪 Kiểm tra cookie</button>' +
+        '<span class="muted">(kiểm tra sẽ tốn 1 lượt cào nhỏ)</span>' +
+      '</div>' +
+      '<div class="ck-result f-ck-result"></div>' +
+    '</div>' +
+    '<div>' +
+      '<label>Số sản phẩm tối đa mỗi từ khóa (maxProducts) — của luồng này</label>' +
+      '<select class="f-maxProducts">' +
+        '<option value="150">150</option><option value="300">300</option><option value="600">600</option>' +
+        '<option value="1200">1200</option><option value="max">max (cào tối đa đa chiều)</option>' +
+      '</select>' +
+      '<label style="margin-top:12px">Từ khóa (mỗi dòng 1 từ khóa, tối đa 20)</label>' +
+      '<textarea class="f-keywords" rows="3" placeholder="mỗi dòng 1 từ khóa"></textarea>' +
+      '<div class="btns" style="margin-top:8px">' +
+        '<button class="btn-resume btn-small f-hot-btn" type="button">🔥 Từ khóa đang hot</button>' +
+        '<span class="muted f-hot-status"></span>' +
+      '</div>' +
+      '<div class="hot-panel f-hot-panel" style="display:none">' +
+        '<div class="hot-head f-hot-title"></div>' +
+        '<div class="chips hot-chips f-hot-chips"></div>' +
+        '<div class="hot-ctrls">' +
+          '<button class="btn-reset btn-small f-hot-all" type="button">Chọn tất cả</button>' +
+          '<button class="btn-reset btn-small f-hot-none" type="button">Bỏ chọn</button>' +
+          '<button class="btn-run btn-small f-hot-add" type="button">Thêm vào ô từ khóa</button>' +
+          '<button class="btn-reset btn-small f-hot-reload" type="button">↻ Lấy lại</button>' +
+          '<button class="btn-reset btn-small f-hot-close" type="button">Đóng</button>' +
+        '</div>' +
+        '<div class="hot-msg f-hot-msg"></div>' +
+      '</div>' +
+    '</div>' +
+  '</div>' +
+  '<div class="grid4">' +
+    '<div><label>Đã bán tối thiểu (≥)</label><input class="f-minSold" type="number" min="0" step="1" value="5"></div>' +
+    '<div><label>Hoa hồng tối thiểu (SGD)</label><input class="f-minCommission" type="number" min="0" step="0.01" value="1"></div>' +
+    '<div><label>Loại sản phẩm</label><select class="f-productType"><option>Nội địa</option><option>Ngoài nước (CB)</option><option>Cả hai</option></select></div>' +
+    '<div><label>Luồng check ảnh song song (1–20)</label><input class="f-checkConcurrency" type="number" min="1" max="20" step="1" value="5"></div>' +
+  '</div>' +
+  '<div class="btns">' +
+    '<button class="btn-run f-run" type="button">▶ Chạy</button>' +
+    '<button class="btn-resume f-resume" type="button" style="display:none">⏩ Chạy tiếp</button>' +
+    '<button class="btn-stop f-stop" type="button" style="display:none">⏸ Dừng</button>' +
+    '<button class="btn-reset f-reset" type="button">Làm mới (xóa phiên)</button>' +
+  '</div>' +
+  '<div class="err-box f-err"></div>' +
+  '<div class="stages">' +
+    '<div class="stage st-wait" data-stage="crawl"><div class="t">① Cào<span class="badge b-wait">Chờ</span></div><div class="d">Chưa chạy.</div>' +
+      '<div class="stage-actions"><button class="btn-reset btn-small f-rerun-crawl" type="button" title="Cào lại từ đầu bằng từ khóa/cookie/maxProducts hiện tại trong ô nhập">↻ Cào lại</button>' +
+      '<button class="btn-stop btn-small f-stop-crawl" type="button" style="display:none">⏹ Dừng</button></div></div>' +
+    '<div class="stage st-wait" data-stage="filter"><div class="t">② Lọc 3 tầng<span class="badge b-wait">Chờ</span></div><div class="d">Đã bán → Hoa hồng → Loại sản phẩm (AND).</div>' +
+      '<div class="stage-actions"><button class="btn-reset btn-small f-rerun-filter" type="button" title="Lọc lại từ dữ liệu cào đã lưu bằng ngưỡng hiện tại — không gọi API cào">↻ Lọc lại</button>' +
+      '<button class="btn-stop btn-small f-stop-filter" type="button" style="display:none">⏹ Dừng</button></div></div>' +
+    '<div class="stage st-wait" data-stage="check"><div class="t">③ Check ảnh<span class="badge b-wait">Chờ</span></div><div class="d">Đạt (mức C): có ≥ 1 ảnh và có mô tả sản phẩm.</div>' +
+      '<div class="stage-actions"><button class="btn-reset btn-small f-rerun-check" type="button" title="Chỉ check các link chưa có kết quả và thử lại link từng check lỗi">↻ Check tiếp / lại</button>' +
+      '<button class="btn-stop btn-small f-stop-check" type="button" style="display:none">⏹ Dừng</button></div></div>' +
+    '<div class="stage st-wait" data-stage="done"><div class="t">④ Hoàn tất<span class="badge b-wait">Chờ</span></div><div class="d">Nút tải file Excel cuối nằm ngay trong thẻ này.</div>' +
+      '<div class="stage-actions"><button class="btn-export btn-small f-exp-final" type="button" disabled>⬇ Tải file Excel cuối (6 cột)</button></div></div>' +
+  '</div>' +
+  '<div class="log-box f-log">Chưa có nhật ký.</div>' +
+  '<div class="btns">' +
+    '<span class="muted f-rowcount"></span>' +
+  '</div>' +
+  '<div class="tbl-wrap"><table><thead><tr>' +
+    '<th>name</th><th>url</th><th>historical_sold</th><th>product_type</th><th>commission_amount</th>' +
+    '<th>image_count</th><th>first_image</th><th>title</th><th>description</th><th>ghi_chu</th>' +
+  '</tr></thead><tbody class="f-tbody"><tr><td colspan="10" class="muted">Chưa có dữ liệu — nhập từ khóa trong trang này rồi bấm Chạy.</td></tr></tbody></table></div>';
+
+function clusterName(c) {
+  var i = clusterList.indexOf(c);
+  return 'Luồng ' + (i >= 0 ? (i + 1) : '?');
+}
+function renumberClusters() {
+  clusterList.forEach(function (c) {
+    var name = clusterName(c);
+    c.root.querySelector('.thread-name').textContent = name;
+    c.els.tabName.textContent = name;
+    c.root.querySelector('.btn-del').disabled = clusterList.length <= 1;
+    if (c === activeCluster) saveActiveTab();
+  });
+}
+function clusterByTid(tid) {
+  for (var i = 0; i < clusterList.length; i++) if (clusterList[i].tid === tid) return clusterList[i];
+  return null;
+}
+
+// ---- Lưu tạm thông số gõ tay theo từng luồng (trình duyệt) ----
+function lsRead() {
+  try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch (e) { return {}; }
+}
+function persistSettings(c) {
+  try {
+    var all = lsRead();
+    all[c.tid || c.key] = {
+      keywords: c.els.keywords.value,
+      minSold: c.els.minSold.value,
+      minCommission: c.els.minCommission.value,
+      productType: c.els.productType.value,
+      checkConcurrency: clampConc(c.els.checkConcurrency.value)
+    };
+    localStorage.setItem(LS_KEY, JSON.stringify(all));
+  } catch (e) {}
+}
+function applySettings(c) {
+  try {
+    var s = lsRead()[c.tid || c.key];
+    if (!s) return;
+    if (s.keywords) c.els.keywords.value = s.keywords;
+    if (s.minSold !== undefined) c.els.minSold.value = s.minSold;
+    if (s.minCommission !== undefined) c.els.minCommission.value = s.minCommission;
+    if (s.productType) c.els.productType.value = s.productType;
+    if (s.checkConcurrency) c.els.checkConcurrency.value = clampConc(s.checkConcurrency);
+  } catch (e) {}
+}
+
+function renderCookieStatus(c, meta) {
+  if (meta && meta.hasCookie) {
+    c.els.cookieStatus.innerHTML = 'Đã lưu cookie trên máy này (' + meta.cookieLen + ' ký tự' +
+      (meta.cookieTail ? ', cuối …' + esc(meta.cookieTail) : '') + '). Nhập cookie mới vào ô trên nếu muốn thay.';
+  } else {
+    c.els.cookieStatus.textContent = 'Chưa lưu cookie trên máy này.';
+  }
+}
+
+function buildCluster(meta) {
+  var root = document.createElement('div');
+  root.className = 'card tab-page';
+  root.innerHTML = CLUSTER_HTML;
+  $('pages').appendChild(root);
+  var tab = document.createElement('button');
+  tab.type = 'button';
+  tab.className = 'tab-btn';
+  tab.innerHTML = '<span class="dot"></span><span class="tab-name">Luồng</span><span class="tab-warn" title="Luồng này đang có lỗi">⚠</span>';
+  $('threadTabs').appendChild(tab);
+  function q(sel) { return root.querySelector(sel); }
+  var c = {
+    key: 'tmp' + (++tempCounter),
+    tid: meta ? meta.id : null,
+    root: root,
+    cookieDirty: false,
+    mpDirty: false,
+    restoredInput: false,
+    els: {
+      tab: tab,
+      tabName: tab.querySelector('.tab-name'),
+      del: q('.btn-del'),
+      cookie: q('.f-cookie'),
+      cookieStatus: q('.f-cookie-status'),
+      checkCookie: q('.f-check-cookie'),
+      ckResult: q('.f-ck-result'),
+      maxProducts: q('.f-maxProducts'),
+      keywords: q('.f-keywords'),
+      hotBtn: q('.f-hot-btn'),
+      hotStatus: q('.f-hot-status'),
+      hotPanel: q('.f-hot-panel'),
+      hotTitle: q('.f-hot-title'),
+      hotChips: q('.f-hot-chips'),
+      hotAll: q('.f-hot-all'),
+      hotNone: q('.f-hot-none'),
+      hotAdd: q('.f-hot-add'),
+      hotReload: q('.f-hot-reload'),
+      hotClose: q('.f-hot-close'),
+      hotMsg: q('.f-hot-msg'),
+      minSold: q('.f-minSold'),
+      minCommission: q('.f-minCommission'),
+      productType: q('.f-productType'),
+      checkConcurrency: q('.f-checkConcurrency'),
+      run: q('.f-run'),
+      resume: q('.f-resume'),
+      stop: q('.f-stop'),
+      reset: q('.f-reset'),
+      rerunCrawl: q('.f-rerun-crawl'),
+      rerunFilter: q('.f-rerun-filter'),
+      rerunCheck: q('.f-rerun-check'),
+      stopCrawl: q('.f-stop-crawl'),
+      stopFilter: q('.f-stop-filter'),
+      stopCheck: q('.f-stop-check'),
+      err: q('.f-err'),
+      log: q('.f-log'),
+      expFinal: q('.f-exp-final'),
+      rowcount: q('.f-rowcount'),
+      tbody: q('.f-tbody')
+    }
+  };
+  tab.onclick = function () { selectTab(c); };
+  if (meta) {
+    c.els.maxProducts.value = meta.maxProducts || '150';
+    renderCookieStatus(c, meta);
+  }
+  c.els.cookie.addEventListener('input', function () { c.cookieDirty = true; });
+  c.els.maxProducts.addEventListener('change', function () { c.mpDirty = true; });
+  ['keywords', 'minSold', 'minCommission', 'productType', 'checkConcurrency'].forEach(function (k) {
+    c.els[k].addEventListener('input', function () { persistSettings(c); });
+    c.els[k].addEventListener('change', function () { persistSettings(c); });
+  });
+
+  c.els.del.onclick = function () {
+    if (clusterList.length <= 1) return;
+    if (!confirm('Xóa hẳn ' + clusterName(c) + '? Cookie đã lưu và phiên chạy (state) của luồng này sẽ bị xóa khỏi máy.')) return;
+    var hadTid = !!c.tid;
+    var wasActive = activeCluster === c;
+    clusterList.splice(clusterList.indexOf(c), 1);
+    root.remove();
+    tab.remove();
+    renumberClusters();
+    if (wasActive) selectTab(clusterList.length ? clusterList[clusterList.length - 1] : null);
+    if (hadTid) saveConfigAll().catch(function () {});
+  };
+  c.els.run.onclick = function () {
+    persistSettings(c);
+    Promise.resolve(ensureSaved(c)).then(function () {
+      if (!c.tid) { alert('Chưa lưu được luồng này — hãy bấm "Lưu cấu hình" ở tab Kết nối API trước.'); return null; }
+      return post('/api/run', {
+        threadId: c.tid,
+        keywords: c.els.keywords.value,
+        minSold: Number(c.els.minSold.value) || 0,
+        minCommission: Number(c.els.minCommission.value) || 0,
+        productType: c.els.productType.value,
+        checkConcurrency: clampConc(c.els.checkConcurrency.value)
+      });
+    }).then(function (r) {
+      if (r && !r.ok) alert(r.error || 'Không chạy được');
+      refresh();
+    }).catch(function (e) { alert((e && e.message) || 'Không chạy được'); });
+  };
+  c.els.resume.onclick = function () {
+    persistSettings(c);
+    Promise.resolve(ensureSaved(c)).then(function () {
+      if (!c.tid) return null;
+      return post('/api/resume', { threadId: c.tid, checkConcurrency: clampConc(c.els.checkConcurrency.value) });
+    }).then(function (r) {
+      if (r && !r.ok) alert(r.error || 'Không chạy tiếp được');
+      refresh();
+    }).catch(function (e) { alert((e && e.message) || 'Không chạy tiếp được'); });
+  };
+  c.els.stop.onclick = function () {
+    if (!c.tid) return;
+    post('/api/stop', { threadId: c.tid }).then(refresh);
+  };
+  // ---- Chạy lại TỪNG BƯỚC bằng thông số HIỆN TẠI trong các ô nhập ----
+  // Server chạy đúng bước đó (Cào lại / Lọc lại / Check tiếp) và đánh dấu
+  // lại các bước phía sau. Lọc lại KHÔNG gọi API cào — chỉ lọc lại từ
+  // dữ liệu đã lưu bằng ngưỡng đang hiện trong ô.
+  function rerunStage(stageName) {
+    persistSettings(c);
+    Promise.resolve(ensureSaved(c)).then(function () {
+      if (!c.tid) { alert('Chưa lưu được luồng này — hãy bấm "Lưu cấu hình" ở tab Kết nối API trước.'); return null; }
+      var body = { threadId: c.tid, stage: stageName, checkConcurrency: clampConc(c.els.checkConcurrency.value) };
+      if (stageName === 'crawl') body.keywords = c.els.keywords.value;
+      if (stageName === 'filter') {
+        body.minSold = Number(c.els.minSold.value) || 0;
+        body.minCommission = Number(c.els.minCommission.value) || 0;
+        body.productType = c.els.productType.value;
+      }
+      return post('/api/rerun-stage', body);
+    }).then(function (r) {
+      if (r && !r.ok) alert(r.error || 'Không chạy lại được');
+      refresh();
+    }).catch(function (e) { alert((e && e.message) || 'Không chạy lại được'); });
+  }
+  c.els.rerunCrawl.onclick = function () { rerunStage('crawl'); };
+  c.els.rerunFilter.onclick = function () { rerunStage('filter'); };
+  c.els.rerunCheck.onclick = function () { rerunStage('check'); };
+  // Nút ⏹ Dừng nhỏ ngay trong thẻ của bước đang chạy — cùng hành động
+  // dừng toàn phiên như nút Dừng chính.
+  [c.els.stopCrawl, c.els.stopFilter, c.els.stopCheck].forEach(function (b) {
+    if (b) b.onclick = function () {
+      if (!c.tid) return;
+      post('/api/stop', { threadId: c.tid }).then(refresh);
+    };
+  });
+  c.els.reset.onclick = function () {
+    if (!c.tid) return;
+    if (!confirm('Làm mới ' + clusterName(c) + '? Toàn bộ phiên chạy của luồng này (kết quả cào, lọc, check ảnh, nhật ký) sẽ bị XÓA. Các luồng khác không bị ảnh hưởng.')) return;
+    post('/api/reset', { threadId: c.tid }).then(function (r) {
+      if (r && !r.ok) alert(r.error || 'Không xóa được phiên');
+      refresh();
+    });
+  };
+  c.els.checkCookie.onclick = function () {
+    c.els.ckResult.innerHTML = '<span class="muted">Đang kiểm tra cookie… (gọi thử API đối tác, tốn 1 lượt cào nhỏ)</span>';
+    Promise.resolve(ensureSaved(c)).then(function () {
+      if (!c.tid) throw new Error('Chưa lưu được luồng này — bấm "Lưu cấu hình" ở tab Kết nối API trước.');
+      return post('/api/check-cookie', { threadId: c.tid });
+    }).then(function (r) {
+      if (r && r.verdict === 'alive') {
+        c.els.ckResult.innerHTML = '<span class="ok">✔ ' + esc(r.message || 'Cookie còn sống') + '</span>';
+      } else {
+        c.els.ckResult.innerHTML = '<span class="no">✘ ' + esc((r && (r.message || r.error)) || 'Không kiểm tra được cookie') + '</span>';
+      }
+      refresh();
+    }).catch(function (e) {
+      c.els.ckResult.innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không kiểm tra được cookie') + '</span>';
+    });
+  };
+  // ---- Từ khóa đang hot (Shopee SG) ----
+  // Danh sách lấy qua server (POST /api/hot-keywords) và được server lưu
+  // vào state của luồng; ở đây chỉ giữ bản sao hiển thị (c.hotData) để mở
+  // lại panel không phải gọi lại. Bấm ↻ Lấy lại mới gọi server lần nữa.
+  c.hotData = null;   // { fetchedAt, list:[{rank, query}] }
+  c.hotOpen = false;
+
+  function hotCheckedCount() {
+    return c.els.hotChips.querySelectorAll('input[type="checkbox"]:checked').length;
+  }
+  function updateHotAddLabel() {
+    var n = hotCheckedCount();
+    c.els.hotAdd.textContent = 'Thêm ' + n + ' từ khóa đã chọn vào ô từ khóa';
+    c.els.hotAdd.disabled = n === 0;
+  }
+  function renderHotPanel() {
+    var hd = c.hotData;
+    if (!hd || !hd.list) return;
+    var at = hd.fetchedAt ? new Date(hd.fetchedAt) : null;
+    c.els.hotTitle.textContent = 'Từ khóa đang hot trên Shopee SG — lấy lúc ' +
+      (at ? at.toLocaleTimeString('vi-VN') : '?') + ' (' + hd.list.length + ' từ khóa)';
+    c.els.hotChips.innerHTML = hd.list.map(function (it, i) {
+      return '<label class="chip hot-chip"><input type="checkbox" value="' + esc(it.query) + '"' +
+        (i < 9 ? ' checked' : '') + '><span class="rk">' + (it.rank || (i + 1)) + '.</span><span>' + esc(it.query) + '</span></label>';
+    }).join('');
+    Array.prototype.forEach.call(c.els.hotChips.querySelectorAll('input[type="checkbox"]'), function (cb) {
+      cb.addEventListener('change', updateHotAddLabel);
+    });
+    updateHotAddLabel();
+  }
+  c.renderHotPanel = renderHotPanel; // cho renderThread gọi khi state có danh sách mới hơn
+  function openHotPanel() { c.hotOpen = true; c.els.hotPanel.style.display = ''; }
+  function closeHotPanel() { c.hotOpen = false; c.els.hotPanel.style.display = 'none'; }
+  function fetchHot() {
+    c.els.hotStatus.innerHTML = '<span class="muted">Đang lấy từ khóa hot từ Shopee…</span>';
+    c.els.hotBtn.disabled = true;
+    Promise.resolve(ensureSaved(c)).then(function () {
+      if (!c.tid) throw new Error('Chưa lưu được luồng này — bấm "Lưu cấu hình" ở tab Kết nối API trước.');
+      return post('/api/hot-keywords', { threadId: c.tid });
+    }).then(function (r) {
+      c.els.hotBtn.disabled = false;
+      if (r && r.ok) {
+        c.hotData = { fetchedAt: r.fetchedAt, list: r.keywords || [] };
+        c.els.hotStatus.textContent = '';
+        c.els.hotMsg.textContent = '';
+        renderHotPanel();
+        openHotPanel();
+      } else {
+        c.els.hotStatus.innerHTML = '<span class="no">✘ ' + esc((r && r.error) || 'Không lấy được từ khóa hot') + '</span>';
+      }
+      refresh();
+    }).catch(function (e) {
+      c.els.hotBtn.disabled = false;
+      c.els.hotStatus.innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không lấy được từ khóa hot') + '</span>';
+    });
+  }
+  c.els.hotBtn.onclick = function () {
+    if (c.hotOpen) { closeHotPanel(); return; }
+    if (c.hotData && c.hotData.list && c.hotData.list.length) { renderHotPanel(); openHotPanel(); return; }
+    fetchHot();
+  };
+  c.els.hotReload.onclick = function () { fetchHot(); };
+  c.els.hotClose.onclick = function () { closeHotPanel(); };
+  c.els.hotAll.onclick = function () {
+    Array.prototype.forEach.call(c.els.hotChips.querySelectorAll('input[type="checkbox"]'), function (cb) { cb.checked = true; });
+    updateHotAddLabel();
+  };
+  c.els.hotNone.onclick = function () {
+    Array.prototype.forEach.call(c.els.hotChips.querySelectorAll('input[type="checkbox"]'), function (cb) { cb.checked = false; });
+    updateHotAddLabel();
+  };
+  c.els.hotAdd.onclick = function () {
+    var selected = Array.prototype.map.call(
+      c.els.hotChips.querySelectorAll('input[type="checkbox"]:checked'),
+      function (cb) { return cb.value; });
+    if (!selected.length) return;
+    var m = mergeHotKeywords(c.els.keywords.value, selected);
+    c.els.keywords.value = m.text;
+    persistSettings(c);
+    c.els.hotMsg.innerHTML = '<span class="ok">✔ Đã thêm ' + m.added + ' từ khóa' +
+      (m.skipped ? ' (bỏ qua ' + m.skipped + ' từ đã có trong ô)' : '') + '.</span>';
+  };
+
+  c.els.expFinal.onclick = function () { if (c.tid) window.location = '/api/export?thread=' + encodeURIComponent(c.tid); };
+
+  clusterList.push(c);
+  renumberClusters();
+  return c;
+}
+
+// ------------------------- CẤU HÌNH (key + các luồng) -------------------------
+
+function renderKeyStatus(cfg) {
+  $('keyStatus').textContent = cfg && cfg.hasKey
+    ? ('Đã lưu key trên máy này: ' + (cfg.keyHint || '••••••'))
+    : 'Chưa lưu key trên máy này.';
+}
+
+function saveConfigAll() {
+  var entries = clusterList.map(function (c) {
+    var e = { maxProducts: c.els.maxProducts.value };
+    if (c.tid) e.id = c.tid;
+    if (c.cookieDirty || !c.tid) e.cookie = c.els.cookie.value;
+    return e;
+  });
+  var body = { threads: entries };
+  if ($('apiKey').value.trim()) body.apiKey = $('apiKey').value.trim();
+  return post('/api/config', body).then(function (r) {
+    if (!r || !r.ok) throw new Error((r && r.error) || 'Không lưu được cấu hình');
+    $('apiKey').value = '';
+    renderKeyStatus(r);
+    renderUpdateCfg(r);
+    (r.threads || []).forEach(function (meta, i) {
+      var c = clusterList[i];
+      if (!c) return;
+      c.tid = meta.id;
+      c.cookieDirty = false;
+      c.mpDirty = false;
+      c.els.cookie.value = '';
+      renderCookieStatus(c, meta);
+    });
+    renumberClusters();
+    if (activeCluster) saveActiveTab();
+    return r;
+  });
+}
+function ensureSaved(c) {
+  if (!c.tid || c.cookieDirty || c.mpDirty) return saveConfigAll();
+  return null;
+}
+
+$('btnSaveCfg').onclick = function () {
+  saveConfigAll().then(function () {
+    $('keyInfo').innerHTML = '<span class="ok">✔ Đã lưu cấu hình (key + các luồng) vào config.local.json trên máy này.</span>';
+    refresh();
+  }).catch(function (e) { alert((e && e.message) || 'Không lưu được cấu hình'); });
+};
+$('btnCheckKey').onclick = function () {
+  $('keyInfo').textContent = 'Đang kiểm tra key…';
+  post('/api/check-key', { apiKey: $('apiKey').value.trim() }).then(function (r) {
+    if (r && r.ok && r.info) {
+      var i = r.info, lines = [];
+      lines.push('✔ <b>Key HỢP LỆ</b>' + (i.partner_name ? ' — Gói/đối tác: <b>' + esc(i.partner_name) + '</b>' : ''));
+      if (i.expires_at) lines.push('Hạn dùng: <b>' + esc(i.expires_at) + '</b>');
+      if (i.allow_commission !== undefined && i.allow_commission !== null) lines.push('Check hoa hồng: <b>' + (i.allow_commission ? 'ĐƯỢC BẬT' : 'KHÔNG được bật') + '</b>');
+      if (i.daily_limit !== undefined && i.daily_limit !== null) lines.push('Hạn mức ngày: ' + esc(i.daily_limit) + (i.today_used !== undefined ? ' — hôm nay đã dùng: ' + esc(i.today_used) : '') + (i.today_remaining !== undefined && i.today_remaining !== null ? ' — còn lại: ' + esc(i.today_remaining) : ''));
+      if (i.max_products_per_keyword) lines.push('Tối đa SP/từ khóa: ' + esc(i.max_products_per_keyword));
+      $('keyInfo').innerHTML = lines.join('<br>');
+    } else {
+      $('keyInfo').innerHTML = '<span class="no">✘ ' + esc((r && r.error) || 'Key không hợp lệ') + '</span>';
+    }
+    refresh();
+  }).catch(function () {
+    $('keyInfo').innerHTML = '<span class="no">✘ Không gọi được server demo để kiểm tra key.</span>';
+  });
+};
+// ------------------------- TỰ CẬP NHẬT QUA GITHUB -------------------------
+
+var updateCheckedOnce = false; // tự kiểm tra khi mở web chỉ chạy 1 lần lúc tải trang
+
+function renderUpdateCfg(cfg) {
+  if (!cfg) return;
+  if (cfg.version) $('appVersion').textContent = cfg.version;
+  // Không ghi đè ô repo khi người dùng đang gõ dở trong lúc refresh nền chạy
+  if (document.activeElement !== $('ghRepo')) $('ghRepo').value = cfg.githubRepo || '';
+  $('ghAutoCheck').checked = cfg.autoCheckUpdate !== false;
+  $('ghTokenStatus').textContent = cfg.hasGhToken
+    ? ('Đã lưu token trên máy này: ' + (cfg.ghTokenHint || '••••••') + ' (để trống ô token khi lưu = giữ token này).')
+    : 'Chưa lưu token trên máy này (repo Public thì không cần token).';
+}
+
+function saveUpdateSettings() {
+  var body = { githubRepo: $('ghRepo').value.trim(), autoCheckUpdate: $('ghAutoCheck').checked };
+  if ($('ghToken').value.trim()) body.githubToken = $('ghToken').value.trim();
+  return post('/api/config', body).then(function (r) {
+    if (r && r.ok) { $('ghToken').value = ''; renderUpdateCfg(r); }
+    return r;
+  });
+}
+
+function renderUpdateResult(r, isApply) {
+  var box = $('updateStatus');
+  if (!r) { box.innerHTML = '<span class="no">✘ Không gọi được server demo.</span>'; return; }
+  if (!r.ok) { box.innerHTML = '<span class="no">✘ ' + esc(r.error || 'Kiểm tra cập nhật thất bại') + '</span>'; return; }
+  if (isApply) {
+    if (r.updated) {
+      box.innerHTML = '<span class="ok">✔ ' + esc(r.message || 'Đã cập nhật xong.') + '</span>';
+      $('btnUpdateApply').style.display = 'none';
+      if (r.toVersion) $('appVersion').textContent = r.toVersion;
+    } else {
+      box.innerHTML = '<span class="ok">✔ ' + esc(r.message || 'Đang ở bản mới nhất.') + '</span>';
+    }
+    return;
+  }
+  if (r.hasUpdate) {
+    var html = '<span class="ok">✔ Có bản mới: <b>' + esc(r.latestVersion) + '</b> (đang chạy bản ' + esc(r.currentVersion) + ')' +
+      (r.publishedAt ? ' — phát hành: ' + esc(String(r.publishedAt).slice(0, 10)) : '') + '.</span>';
+    if (r.notes) html += '<br><span class="muted">Ghi chú bản mới: ' + esc(r.notes).replace(/\n/g, '<br>') + '</span>';
+    box.innerHTML = html;
+    $('btnUpdateApply').style.display = '';
+  } else {
+    box.innerHTML = '<span class="ok">✔ ' + esc(r.message || 'Đang ở bản mới nhất.') + '</span>';
+    $('btnUpdateApply').style.display = 'none';
+  }
+}
+
+function doUpdateCheck(silent) {
+  if (!silent) $('updateStatus').textContent = 'Đang kiểm tra cập nhật trên GitHub…';
+  return saveUpdateSettings().then(function () {
+    return post('/api/update-check', {});
+  }).then(function (r) {
+    renderUpdateResult(r, false);
+    return r;
+  }).catch(function () {
+    if (!silent) $('updateStatus').innerHTML = '<span class="no">✘ Không gọi được server demo để kiểm tra cập nhật.</span>';
+  });
+}
+
+$('btnUpdateCheck').onclick = function () { doUpdateCheck(false); };
+$('ghAutoCheck').addEventListener('change', function () { saveUpdateSettings().catch(function () {}); });
+$('btnUpdateApply').onclick = function () {
+  if (!confirm('Cập nhật demo lên bản mới nhất từ GitHub?\n\n- Chỉ thay file CODE; config.local.json và dữ liệu state/ giữ nguyên.\n- Code cũ được sao lưu vào thư mục backup/.\n- Đang có luồng chạy thì server sẽ từ chối.\n- Cập nhật xong phải TẮT server rồi MỞ LẠI mới dùng bản mới.')) return;
+  $('updateStatus').textContent = 'Đang tải và cài bản mới… (có thể mất một lúc)';
+  saveUpdateSettings().then(function () {
+    return post('/api/update-apply', {});
+  }).then(function (r) {
+    renderUpdateResult(r, true);
+  }).catch(function () {
+    $('updateStatus').innerHTML = '<span class="no">✘ Không gọi được server demo để cập nhật.</span>';
+  });
+};
+
+// Tự kiểm tra khi mở web: chỉ 1 lần lúc tải trang, khi công tắc đang bật
+// và đã có repo được lưu. Chạy im lặng — có bản mới thì nút Cập nhật hiện ra.
+function maybeAutoCheckUpdate(cfg) {
+  if (updateCheckedOnce) return;
+  updateCheckedOnce = true;
+  if (cfg && cfg.autoCheckUpdate !== false && String(cfg.githubRepo || '').trim()) {
+    doUpdateCheck(true);
+  }
+}
+
+$('btnAddThread').onclick = function () {
+  var c = buildCluster(null);
+  applySettings(c);
+  selectTab(c); // tạo xong là chuyển ngay sang trang của luồng mới
+  saveConfigAll().then(function () { refresh(); }).catch(function () {});
+};
+$('btnResetAll').onclick = function () {
+  if (!confirm('Xóa phiên của TẤT CẢ các luồng? Toàn bộ kết quả cào/lọc/check ảnh của mọi luồng sẽ bị XÓA (cookie và key đã lưu vẫn giữ nguyên).')) return;
+  post('/api/reset-all', {}).then(function (r) {
+    if (r && !r.ok) alert(r.error || 'Không xóa được');
+    refresh();
+  });
+};
+
+// ------------------------- HIỂN THỊ -------------------------
+
+// Mục "Xem chi tiết" thu gọn trong thẻ công đoạn — mặc định ĐÓNG.
+// Trạng thái mở/đóng được lưu vào c.openDet để refresh 1,5 giây không
+// làm sập mục người dùng đang mở xem.
+function detHtml(c, key, inner) {
+  var open = c.openDet && c.openDet[key];
+  return '<details class="det" data-det="' + key + '"' + (open ? ' open' : '') +
+    '><summary>Xem chi tiết</summary><div class="det-body">' + inner + '</div></details>';
+}
+
+function setStage(root, name, status, detailHtml) {
+  var box = root.querySelector('[data-stage="' + name + '"]');
+  if (!box) return;
+  box.className = 'stage st-' + status;
+  var bd = box.querySelector('.badge');
+  bd.className = 'badge b-' + status;
+  bd.textContent = { wait: 'Chờ', running: 'Đang chạy', done: 'Xong', error: 'LỖI', stopped: 'Đã dừng' }[status] || status;
+  if (detailHtml !== undefined) box.querySelector('.d').innerHTML = detailHtml;
+}
+
+// Cập nhật chấm trạng thái + dấu ⚠ trên tab của luồng theo state mới nhất.
+// Chạy cho MỌI luồng ở mỗi lần refresh — kể cả luồng đang ở tab khác.
+function updateTabIndicator(c, ps) {
+  var st = 'st-none';
+  if (ps.stage === 'error') st = 'st-error';
+  else if (ps.running) st = 'st-running';
+  else if (ps.stage === 'stopped') st = 'st-stopped';
+  else if (ps.stages && ps.stages.done === 'done') st = 'st-done';
+  c.els.tab.classList.remove('st-error', 'st-running', 'st-stopped', 'st-done', 'st-none');
+  c.els.tab.classList.add(st);
+  c.els.tab.title = ps.stage === 'error'
+    ? ('Luồng này đang có lỗi: ' + (ERR_LABEL[ps.errorType] || 'Lỗi'))
+    : '';
+}
+
+function renderGlobalAlerts(d) {
+  var ga = $('globalAlerts');
+  var html = '';
+  if (d.keyAlert && d.keyAlert.message) {
+    html += '<div class="ga-key">🔑 <b>API KEY CÓ VẤN ĐỀ (ảnh hưởng mọi luồng):</b> ' + esc(d.keyAlert.message) + '</div>';
+  }
+  (d.threads || []).forEach(function (ps, i) {
+    if (ps.stage !== 'error') return;
+    var sum = ERR_SUMMARY[ps.errorType] || trunc(ps.error, 150);
+    html += '<div class="ga-line" data-tid="' + esc(ps.id) + '" title="' + esc(sum) + ' — bấm để mở trang của luồng này">⚠ <b>Luồng ' + (i + 1) + '</b>: ' + esc(sum) + '</div>';
+  });
+  ga.innerHTML = html;
+  ga.style.display = html ? 'block' : 'none';
+  // Bấm vào dòng tóm tắt lỗi -> nhảy sang trang của luồng đó
+  Array.prototype.forEach.call(ga.querySelectorAll('.ga-line'), function (el) {
+    el.onclick = function () {
+      var c = clusterByTid(el.getAttribute('data-tid'));
+      if (c) selectTab(c);
+    };
+  });
+}
+
+function renderThread(c, ps) {
+  updateTabIndicator(c, ps);
+  // Khôi phục thông số đã nhập từ state server (chỉ 1 lần — để F5/mở lại
+  // trang là thấy đúng thông số của phiên đang lưu)
+  if (ps.input && !c.restoredInput) {
+    c.els.keywords.value = (ps.input.keywords || []).join('\n');
+    c.els.minSold.value = ps.input.minSold;
+    c.els.minCommission.value = ps.input.minCommission;
+    c.els.productType.value = ps.input.productType;
+    c.els.checkConcurrency.value = clampConc(ps.input.checkConcurrency);
+    c.restoredInput = true;
+    persistSettings(c);
+  }
+  // Khôi phục danh sách TỪ KHÓA HOT đã lưu trong state của luồng (lấy từ
+  // trước / trước khi F5 hay restart): chỉ cập nhật khi fetchedAt đổi để
+  // không phá các ô tick người dùng đang chọn trong panel đang mở.
+  if (ps.hotKeywords && ps.hotKeywords.list && ps.hotKeywords.list.length) {
+    if (!c.hotData || c.hotData.fetchedAt !== ps.hotKeywords.fetchedAt) {
+      c.hotData = ps.hotKeywords;
+      if (c.hotOpen && c.renderHotPanel) c.renderHotPanel();
+      else if (!c.els.hotStatus.textContent) {
+        var hat = ps.hotKeywords.fetchedAt ? new Date(ps.hotKeywords.fetchedAt) : null;
+        c.els.hotStatus.textContent = 'Đã có danh sách hot đã lưu: ' + ps.hotKeywords.list.length +
+          ' từ khóa' + (hat ? ' (lấy lúc ' + hat.toLocaleTimeString('vi-VN') + ')' : '') + ' — bấm nút 🔥 để xem.';
+      }
+    }
+  }
+  var s = ps.stages;
+  // Cào — TÓM TẮT gọn: số liệu chính + ghi chú chung đúng 1 lần.
+  // Danh sách từ khóa (chip) và trường API nằm trong "Xem chi tiết".
+  // Chi tiết thẻ Cào (chip từ khóa — có dấu ✓ + số SP/trang cho từ đã xong —
+  // và thông tin API) dùng chung cho cả trạng thái xong lẫn đang cào dở.
+  function crawlDet() {
+    var kwL = Object.keys(ps.crawl.perKeyword || {});
+    var ai2 = ps.crawl.apiInfo;
+    var det = '';
+    if (kwL.length) {
+      det += '<div>Từ khóa:</div><div class="chips">' + kwL.map(function (kw) {
+        var pk = ps.crawl.perKeyword[kw] || {};
+        var cnt = (pk.count === null || pk.count === undefined) ? '' : ' · ' + pk.count + ' SP';
+        var pg = (pk.pages === null || pk.pages === undefined) ? '' : ' · ' + pk.pages + ' trang';
+        return '<span class="chip">' + (pk.done ? '✓ ' : '') + esc(kw) + cnt + pg + '</span>';
+      }).join('') + '</div>';
+    }
+    if (ai2) {
+      var dp = [];
+      if (ai2.cookiesLoaded !== undefined && ai2.cookiesLoaded !== null) dp.push('Cookie nạp thành công: ' + ai2.cookiesLoaded);
+      if (ai2.noUrl) dp.push('Bỏ ' + ai2.noUrl + ' SP không dựng được url');
+      if (ai2.fieldsSeen && ai2.fieldsSeen.length) dp.push('Trường API có trả: ' + ai2.fieldsSeen.join(', '));
+      if (ai2.rawFile) dp.push('Response gốc: ' + ai2.rawFile);
+      if (dp.length) det += '<div style="margin-top:6px">' + esc(dp.join(' · ')) + '</div>';
+    }
+    return det;
+  }
+  var dCrawl = 'Chưa chạy.';
+  if (ps.crawl.done) {
+    var kwList = Object.keys(ps.crawl.perKeyword || {});
+    var ai = ps.crawl.apiInfo;
+    var sumC = ['Từ khóa: <b>' + kwList.length + '</b> · Tổng sau gộp + khử trùng: <b>' + ps.crawl.total + ' SP</b>'];
+    if (ai) {
+      var l2 = 'API trả: <b>' + ai.rawCount + '</b> SP thô (HTTP ' + ai.httpStatus + ')';
+      if (ai.threadsUsed !== undefined && ai.threadsUsed !== null) l2 += ' · Luồng cào đã dùng: <b>' + ai.threadsUsed + '</b>';
+      if (ps.crawl.pagesReported > 0) l2 += ' · Trang đã cào: <b>' + ps.crawl.pagesFetched + '</b>';
+      sumC.push(l2);
+      if (ai.missingFields && ai.missingFields.length) {
+        sumC.push('<span class="warnline">⚠ Thiếu trường: <b>' + esc(ai.missingFields.join(', ')) + '</b> — SP thiếu sẽ không qua được tầng lọc tương ứng.</span>');
+      } else {
+        sumC.push('<span class="ok">Trường chuẩn: đủ 5/5</span>');
+      }
+    }
+    dCrawl = '<div class="kv">' + sumC.join('<br>') + '</div>' +
+      '<div class="note-line">' + esc(ps.crawl.note || 'Cào qua API đối tác — lần lượt từng từ khóa.') + '</div>';
+    var detDone = crawlDet();
+    if (detDone) dCrawl += detHtml(c, 'crawl', detDone);
+  } else if (s.crawl === 'running' || s.crawl === 'error' || s.crawl === 'stopped' ||
+      (ps.crawl.progress && (ps.crawl.progress.keywordsDone > 0 || ps.crawl.progress.currentKeyword))) {
+    // ĐANG CÀO / cào dở: đúng 1 dòng tiến độ + 1 thanh bar mỏng.
+    var cp = ps.crawl.progress || {};
+    var kwTot = cp.totalKeywords || (ps.input ? ps.input.keywords.length : 0) || 0;
+    var kwDone = cp.keywordsDone || 0;
+    var curIdx = cp.currentIndex || Math.min(kwDone + 1, kwTot || 1);
+    var pct = kwTot ? Math.round(kwDone * 100 / kwTot) : 0;
+    var headP;
+    if (s.crawl === 'running') headP = 'Đang cào từ khóa <b>' + curIdx + '/' + kwTot + '</b>';
+    else headP = 'Đã cào <b>' + kwDone + '/' + kwTot + '</b> từ khóa';
+    var lineP = headP + ' · Đã lấy: <b>' + ps.crawl.total + ' SP</b>';
+    if (ps.crawl.pagesReported > 0) lineP += ' · Trang đã cào: <b>' + ps.crawl.pagesFetched + '</b>';
+    if (ps.crawl.startedAt) {
+      var endMs = (s.crawl === 'running') ? Date.now()
+        : (ps.updatedAt ? new Date(ps.updatedAt).getTime() : Date.now());
+      lineP += ' · Thời gian: <b>' + fmtDur(endMs - new Date(ps.crawl.startedAt).getTime()) + '</b>';
+    }
+    dCrawl = '<div class="kv">' + lineP + '</div>' +
+      '<div class="pbar"><div class="pfill" style="width:' + pct + '%"></div></div>';
+    if (s.crawl === 'error') dCrawl += '<div class="warnline">Lỗi ở khâu cào — xem thông báo lỗi phía trên. Bấm Chạy tiếp để cào tiếp từ từ khóa bị lỗi.</div>';
+    else if (s.crawl === 'stopped') dCrawl += '<div class="note-line">Đã dừng giữa chừng — bấm Chạy tiếp để cào tiếp các từ khóa còn lại.</div>';
+    var detProg = crawlDet();
+    if (detProg) dCrawl += detHtml(c, 'crawl', detProg);
+  }
+  setStage(c.root, 'crawl', s.crawl, dCrawl);
+
+  // Lọc — phễu 1 dòng mũi tên; cảnh báo thiếu trường 1 dòng cam riêng;
+  // ngưỡng lọc nằm trong "Xem chi tiết".
+  var dFilter = 'Đã bán → Hoa hồng → Loại sản phẩm (AND).';
+  if (ps.filter.done && ps.filter.funnel) {
+    var f = ps.filter.funnel;
+    dFilter = '<div class="kv"><span class="funnel">Vào <b>' + f.total + '</b> → Đã bán <b>' + f.afterSold +
+      '</b> → Hoa hồng <b>' + f.afterComm + '</b> → Loại SP <b>' + f.afterType + '</b></span></div>';
+    var miss = [];
+    if (f.missingSold) miss.push(f.missingSold + ' SP thiếu historical_sold');
+    if (f.missingComm) miss.push(f.missingComm + ' SP thiếu commission_amount');
+    if (f.missingType) miss.push(f.missingType + ' SP thiếu product_type');
+    if (miss.length) dFilter += '<div class="warnline">⚠ ' + esc(miss.join(' · ')) + ' — bị loại ở tầng tương ứng</div>';
+    if (ps.input) {
+      dFilter += detHtml(c, 'filter', 'Ngưỡng lọc: đã bán ≥ ' + esc(ps.input.minSold) +
+        ' · hoa hồng ≥ ' + esc(ps.input.minCommission) + ' SGD · loại SP: ' + esc(ps.input.productType) +
+        '. Ba tầng bắt buộc thỏa cả 3 (logic AND), theo đúng thứ tự.');
+    }
+  } else if (s.filter === 'running') dFilter = 'Đang lọc…';
+  setStage(c.root, 'filter', s.filter, dFilter);
+
+  // Check ảnh — 1 dòng số liệu chính; ghi chú mức C + lưu đĩa vào chi tiết.
+  var dCheck = 'Đạt (mức C): có ≥ 1 ảnh và có mô tả sản phẩm.';
+  if (ps.check.total > 0 || ps.check.checked > 0) {
+    dCheck = '<div class="kv">Đã check: <b>' + ps.check.checked + '/' + ps.check.total + '</b> link · Đạt: <b>' +
+      ps.check.pass + '</b> · Không đạt: <b>' + (ps.check.checked - ps.check.pass) + '</b></div>' +
+      '<div class="note-line">Đạt (mức C): có ≥ 1 ảnh và có mô tả sản phẩm.</div>';
+    var detK = 'Kết quả từng link được lưu xuống đĩa ngay khi check xong — chạy tiếp sẽ không check lại link đã xong.';
+    if (ps.input && ps.input.checkConcurrency) detK += ' Số luồng check song song: ' + clampConc(ps.input.checkConcurrency) + '.';
+    dCheck += detHtml(c, 'check', detK);
+    if (ps.filter.done && ps.check.total > ps.check.checked && s.check !== 'running') {
+      dCheck += '<div class="note-line">Còn ' + (ps.check.total - ps.check.checked) + ' link chưa check — bấm "↻ Check tiếp / lại" trong thẻ này hoặc nút Chạy tiếp.</div>';
+    }
+  } else if (s.check === 'running') dCheck = 'Đang check ảnh…';
+  setStage(c.root, 'check', s.check, dCheck);
+
+  // Hoàn tất — khoảng thời gian của phiên (bắt đầu -> hoàn tất + tổng thời
+  // gian) + 1 dòng đếm SP. Phiên cũ thiếu startedAt: chỉ hiện giờ hoàn tất
+  // như trước, không bịa số.
+  var dDone = 'Nút tải file Excel cuối nằm ngay trong thẻ này — bật khi có sản phẩm ĐẠT check ảnh trong tập hiện tại.';
+  if (s.done === 'done') {
+    var finMs = ps.finishedAt ? new Date(ps.finishedAt).getTime()
+      : (ps.updatedAt ? new Date(ps.updatedAt).getTime() : null);
+    var lineDone;
+    if (ps.startedAt && finMs) {
+      var stD = new Date(ps.startedAt), enD = new Date(finMs);
+      var diffDay = !sameDay(stD, enD);
+      lineDone = 'Bắt đầu: <b>' + fmtClock(stD, diffDay) + '</b> → Hoàn tất: <b>' + fmtClock(enD, diffDay) +
+        '</b> · Tổng thời gian: <b>' + fmtDurHuman(finMs - stD.getTime()) + '</b>';
+    } else {
+      lineDone = 'Hoàn tất lúc <b>' + (finMs ? new Date(finMs).toLocaleString('vi-VN') : '') + '</b>';
+    }
+    dDone = '<div class="kv">' + lineDone + '</div>' +
+      '<div class="note-line">Qua lọc: ' + (ps.filter ? ps.filter.count : 0) + ' SP · Đạt check ảnh: ' +
+      (ps.check ? ps.check.pass : 0) + ' SP. Bấm nút tải file ngay trong thẻ này.</div>';
+  }
+  setStage(c.root, 'done', s.done, dDone);
+
+  // Nhật ký — mặc định chỉ hiện 5 dòng gần nhất, nút "Xem tất cả" mở
+  // phần còn lại (trạng thái mở lưu ở c.logExpanded, không bị refresh reset).
+  var logs = ps.log || [];
+  if (logs.length) {
+    var LOG_PREVIEW = 5;
+    var logExpanded = !!c.logExpanded;
+    var showLogs = logExpanded ? logs : logs.slice(-LOG_PREVIEW);
+    var logHtml = '';
+    if (!logExpanded && logs.length > LOG_PREVIEW) {
+      logHtml += '<span class="lt">… ' + (logs.length - LOG_PREVIEW) + ' dòng cũ hơn đã thu gọn …</span><br>';
+    }
+    logHtml += showLogs.map(function (l) {
+      var t = l.at ? new Date(l.at).toLocaleTimeString('vi-VN') : '';
+      return '<span class="lt">[' + esc(t) + ']</span> ' + esc(l.msg);
+    }).join('<br>');
+    if (logs.length > LOG_PREVIEW) {
+      logHtml += '<div class="log-more"><button type="button" class="f-log-toggle">' +
+        (logExpanded ? 'Thu gọn nhật ký' : 'Xem tất cả nhật ký (' + logs.length + ' dòng)') + '</button></div>';
+    }
+    c.els.log.innerHTML = logHtml;
+    var ltBtn = c.els.log.querySelector('.f-log-toggle');
+    if (ltBtn) ltBtn.onclick = function () { c.logExpanded = !c.logExpanded; refresh(); };
+    if (c.root.classList.contains('active')) c.els.log.scrollTop = c.els.log.scrollHeight;
+  } else {
+    c.els.log.textContent = 'Chưa có nhật ký.';
+  }
+
+  // Gắn listener nhớ trạng thái mở/đóng của các mục "Xem chi tiết"
+  // (nội dung thẻ được dựng lại mỗi lần refresh nên phải gắn lại).
+  Array.prototype.forEach.call(c.root.querySelectorAll('details.det'), function (dEl) {
+    dEl.addEventListener('toggle', function () {
+      c.openDet = c.openDet || {};
+      c.openDet[dEl.getAttribute('data-det')] = dEl.open;
+    });
+  });
+
+  // Hộp lỗi của luồng — phân loại rõ + đủ 3 ý (lỗi gì / ở đâu / làm gì tiếp)
+  var eb = c.els.err;
+  if (ps.stage === 'error') {
+    var et = ps.errorType || 'unknown';
+    eb.style.display = 'block';
+    eb.className = 'err-box f-err' + ((et === 'network' || et === 'quota' || et === 'check') ? ' et-warn' : '');
+    eb.innerHTML = '<span class="etype">' + esc(ERR_LABEL[et] || 'Lỗi') + '</span>' +
+      '<b>' + esc(clusterName(c)) + ' — dừng ở khâu ' + esc(ps.errorStage || '') + ':</b> ' + esc(ps.error || '');
+  } else if (ps.stage === 'stopped') {
+    eb.style.display = 'block';
+    eb.className = 'err-box f-err et-warn';
+    eb.innerHTML = 'Phiên của ' + esc(clusterName(c)) + ' đang <b>dừng giữa chừng</b> (tiến độ đã lưu xuống đĩa). Bấm <b>Chạy tiếp</b> để đi tiếp từ điểm dừng.';
+  } else {
+    eb.style.display = 'none';
+  }
+
+  // Nút
+  c.els.run.disabled = !!ps.running;
+  c.els.resume.style.display = (!ps.running && (ps.stage === 'error' || ps.stage === 'stopped')) ? '' : 'none';
+  c.els.stop.style.display = ps.running ? '' : 'none';
+  c.els.expFinal.disabled = !(ps.check && ps.check.pass > 0);
+  // Nút chạy lại từng bước: khóa hết khi luồng đang chạy (kể cả đang chạy
+  // lại 1 bước khác); Lọc lại cần đã có dữ liệu cào, Check tiếp cần đã lọc.
+  c.els.rerunCrawl.disabled = !!ps.running || !c.tid;
+  c.els.rerunFilter.disabled = !!ps.running || !c.tid || !(ps.crawl && ps.crawl.done);
+  c.els.rerunCheck.disabled = !!ps.running || !c.tid || !(ps.filter && ps.filter.done);
+  // Nút ⏹ Dừng trong thẻ: chỉ hiện ở thẻ của bước ĐANG chạy
+  c.els.stopCrawl.style.display = (ps.running && ps.runningStage === 'crawl') ? '' : 'none';
+  c.els.stopFilter.style.display = (ps.running && ps.runningStage === 'filter') ? '' : 'none';
+  c.els.stopCheck.style.display = (ps.running && ps.runningStage === 'check') ? '' : 'none';
+
+  // Bảng kết quả của luồng
+  var rows = ps.rows || [];
+  c.els.rowcount.textContent = rows.length ? '(' + rows.length + ' sản phẩm qua lọc)' : '';
+  if (!rows.length) {
+    c.els.tbody.innerHTML = '<tr><td colspan="10" class="muted">Chưa có dữ liệu — nhập từ khóa trong trang này rồi bấm Chạy.</td></tr>';
+    return;
+  }
+  c.els.tbody.innerHTML = rows.map(function (r) {
+    var note = r.ghi_chu || '';
+    var cls = note.indexOf('Đạt') === 0 ? 'ok' : (note.indexOf('Không đạt') === 0 ? 'no' : 'muted');
+    return '<tr>' +
+      '<td class="name">' + esc(trunc(r.name, 120)) + '</td>' +
+      '<td><a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(r.url) + '</a></td>' +
+      '<td>' + esc(r.historical_sold) + '</td>' +
+      '<td>' + esc(r.product_type) + '</td>' +
+      '<td>' + esc(r.commission_amount) + '</td>' +
+      '<td>' + esc(r.image_count) + '</td>' +
+      '<td>' + (r.first_image ? '<a href="' + esc(r.first_image) + '" target="_blank" rel="noopener">xem ảnh</a>' : '') + '</td>' +
+      '<td class="name">' + esc(trunc(r.title, 120)) + '</td>' +
+      '<td class="desc">' + esc(trunc(r.description, 300)) + '</td>' +
+      '<td class="' + cls + '">' + esc(note) + '</td>' +
+      '</tr>';
+  }).join('');
+}
+
+function refresh() {
+  refreshBridge();
+  fetch('/api/state').then(function (r) { return r.json(); }).then(function (d) {
+    if (!d.ok) return;
+    renderGlobalAlerts(d);
+    (d.threads || []).forEach(function (ps) {
+      var c = clusterByTid(ps.id);
+      if (c) renderThread(c, ps);
+    });
+  }).catch(function () {});
+}
+
+// ------------------------- CHAT BOT CLAUDE (cầu nối muse.ai) -------------------------
+// UI chỉ nói chuyện với server demo: enqueue prompt vào HÀNG ĐỢI ->
+// extension trên tab muse.ai tự lấy job, gõ vào Muse.ai, trả kết quả về
+// -> server trích sẵn danh sách từ khóa từ câu trả lời (danh sách đánh số /
+// gạch đầu dòng) -> UI hiện chip + nút "Đẩy thẳng sang ô từ khóa của
+// Luồng đã chọn" (dùng lại mergeHotKeywords để khử trùng như panel hot).
+
+var CLAUDE_PRESETS = {
+  household: 'Give me a numbered list of 30 household keywords on Shopee Singapore (English only, no explanation)',
+  electrical: 'Give me a numbered list of 30 electrical appliances keywords on Shopee Singapore (English only, no explanation)',
+  beauty: 'Give me a numbered list of 30 skincare & beauty keywords on Shopee Singapore (English only, no explanation)',
+  mombaby: 'Give me a numbered list of 30 mom & baby keywords on Shopee Singapore (English only, no explanation)'
+};
+var claudeSig = '';         // chữ ký phần chat đã vẽ — tránh vẽ lại mỗi 1,5s
+var claudeKwByJob = {};     // jobId -> mảng keywords đã trích (cho nút Đẩy)
+
+function claudeEnqueue(prompt) {
+  return post('/api/muse-bridge/enqueue', { prompt: prompt }).then(function (r) {
+    if (r && !r.ok) alert(r.error || 'Không xếp prompt vào hàng đợi được');
+    claudeSig = '';
+    refreshBridge();
+    return r;
+  }).catch(function (e) { alert((e && e.message) || 'Không gọi được server demo'); });
+}
+
+function claudeJobStatus(st, jobId) {
+  var jobs = st.jobs || [];
+  for (var i = 0; i < jobs.length; i++) if (jobs[i].id === jobId) return jobs[i];
+  return null;
+}
+
+function renderBridge(st) {
+  var parts = [];
+  parts.push('Extension: ' + (st.extensionConnected ? '<span class="ok">✔ Đã kết nối</span>' : '<span class="no">✘ Chưa kết nối</span>'));
+  parts.push('Tab Muse.ai: ' + (st.museTabOpen ? '<span class="ok">✔ Đã mở</span>' : '<span class="no">✘ Chưa mở</span>'));
+  if (st.loggedIn === true) parts.push('<span class="ok">Đã đăng nhập Muse.ai</span>');
+  else if (st.loggedIn === false) parts.push('<span class="no">CHƯA đăng nhập Muse.ai</span>');
+  $('claudeStatus').innerHTML = parts.join(' · ');
+  $('claudeSetup').style.display = st.extensionConnected ? 'none' : 'block';
+  $('claudeQueue').textContent = 'Hàng đợi: ' + (st.queueLength || 0) + ' prompt đang chờ · ' +
+    (st.runningCount || 0) + ' đang chạy — extension xử lý lần lượt từng prompt một.';
+  renderTemplates(st.templates || []);
+  renderReplyForm(st.replyForm || { enabled: false, text: '' });
+  var hist = st.history || [];
+  var last = hist.length ? hist[hist.length - 1] : null;
+  var sig = hist.length + '|' + (last ? (last.at + ':' + last.role + ':' + (last.jobId || '')) : '') +
+    '|' + (st.queueLength || 0) + '|' + (st.runningCount || 0);
+  if (sig === claudeSig) return;
+  claudeSig = sig;
+  var box = $('claudeChat');
+  if (!hist.length) {
+    box.innerHTML = '<div class="empty">Chưa có cuộc trò chuyện nào — gõ prompt bên dưới hoặc bấm 1 nút xin từ khoá ở trên.</div>';
+    return;
+  }
+  box.innerHTML = hist.map(function (h) {
+    var t = h.at ? new Date(h.at).toLocaleTimeString('vi-VN') : '';
+    if (h.role === 'user') {
+      var job = claudeJobStatus(st, h.jobId);
+      var stTxt = '';
+      if (job && job.status === 'queued') stTxt = ' <span class="muted">(đang chờ extension xử lý…)</span>';
+      else if (job && job.status === 'running') stTxt = ' <span class="muted">(Muse.ai đang trả lời…)</span>';
+      return '<div class="msg me"><span class="who">Bạn · ' + esc(t) + '</span>' + esc(h.text) + stTxt + '</div>';
+    }
+    var kws = h.keywords || [];
+    if (h.jobId && kws.length) claudeKwByJob[h.jobId] = kws;
+    // Kết quả ĐÀO SÂU: hiện theo NHÓM (tiêu đề nhóm + số từ + chip checkbox
+    // từng từ, chọn/bỏ chọn theo nhóm) — text gốc thu vào "Xem trả lời gốc".
+    if (h.type === 'deepdive' && h.ok !== false && h.groups && h.groups.length) {
+      var ddOpts = clusterList.map(function (c) {
+        return '<option value="' + esc(c.tid || '') + '">' + esc(clusterName(c)) + '</option>';
+      }).join('');
+      var ddGroups = h.groups.map(function (g, gi) {
+        return '<div class="dd-group" data-gi="' + gi + '"><div class="dd-group-head">' +
+          '<span class="gname">' + esc(g.group) + '</span><span class="muted">(' + g.keywords.length + ' từ)</span>' +
+          '<button type="button" class="mini-link" data-dd-all="' + gi + '">Chọn nhóm</button>' +
+          '<button type="button" class="mini-link" data-dd-none="' + gi + '">Bỏ chọn nhóm</button></div>' +
+          '<div class="chips">' + g.keywords.map(function (k) {
+            return '<label class="chip hot-chip"><input type="checkbox" class="dd-kw" value="' + esc(k) + '" checked><span>' + esc(k) + '</span></label>';
+          }).join('') + '</div></div>';
+      }).join('');
+      var ddHtml = '<div class="kw-block dd-block"><div class="kw-title">🔍 Đào sâu "' + esc(h.seed || '') + '" — ' +
+        kws.length + ' từ khóa trong ' + h.groups.length + ' nhóm · Đã chọn: <span class="dd-sel-count">' + kws.length + '</span></div>' +
+        ddGroups +
+        '<div class="kw-ctrls"><span class="muted">Đẩy sang:</span>' +
+        '<select class="kw-target">' + ddOpts + '</select>' +
+        '<button type="button" class="btn-run btn-small" data-dd-push="' + esc(h.jobId || '') + '">Đẩy ' + kws.length + ' từ khóa đã chọn sang ô từ khóa của Luồng đã chọn</button></div>' +
+        '<div class="kw-push-msg"></div>' +
+        '<details class="det"><summary>Xem trả lời gốc</summary><div class="det-body">' + esc(h.text) + '</div></details></div>';
+      return '<div class="msg ai"><span class="who">Muse.ai · ' + esc(t) + '</span>' + ddHtml + '</div>';
+    }
+    var kwHtml = '';
+    if (kws.length) {
+      var opts = clusterList.map(function (c) {
+        return '<option value="' + esc(c.tid || '') + '">' + esc(clusterName(c)) + '</option>';
+      }).join('');
+      kwHtml = '<div class="kw-block"><div class="kw-title">🔑 Đã trích được ' + kws.length + ' từ khóa từ câu trả lời này:</div>' +
+        '<div class="chips">' + kws.map(function (k) { return '<span class="chip">' + esc(k) + '</span>'; }).join('') + '</div>' +
+        '<div class="kw-ctrls"><span class="muted">Đẩy sang:</span>' +
+        '<select class="kw-target">' + opts + '</select>' +
+        '<button type="button" class="btn-run btn-small" data-push="' + esc(h.jobId || '') + '">Đẩy thẳng sang ô từ khóa của Luồng đã chọn</button></div>' +
+        '<div class="kw-push-msg"></div></div>';
+    }
+    return '<div class="msg ai' + (h.ok === false ? ' err' : '') + '"><span class="who">Muse.ai · ' + esc(t) + '</span>' +
+      esc(h.text) + kwHtml + '</div>';
+  }).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+// Bấm nút "Đẩy thẳng..." trong 1 bong bóng trả lời (ủy quyền sự kiện vì
+// nội dung chat được dựng lại mỗi lần có tin mới)
+$('claudeChat').addEventListener('click', function (ev) {
+  var btn = ev.target && ev.target.closest ? ev.target.closest('[data-push]') : null;
+  if (!btn) return;
+  var jobId = btn.getAttribute('data-push');
+  var kws = claudeKwByJob[jobId] || [];
+  var block = btn.closest('.kw-block');
+  var msgEl = block ? block.querySelector('.kw-push-msg') : null;
+  var sel = block ? block.querySelector('.kw-target') : null;
+  var tid = sel ? sel.value : '';
+  var c = tid ? clusterByTid(tid) : (clusterList[0] || null);
+  if (!c) { if (msgEl) msgEl.innerHTML = '<span class="no">✘ Chưa có luồng nào để đẩy sang.</span>'; return; }
+  if (!kws.length) { if (msgEl) msgEl.innerHTML = '<span class="no">✘ Câu trả lời này không trích được từ khóa nào.</span>'; return; }
+  var m = mergeHotKeywords(c.els.keywords.value, kws);
+  c.els.keywords.value = m.text;
+  persistSettings(c);
+  if (msgEl) {
+    msgEl.innerHTML = '<span class="ok">✔ Đã thêm ' + m.added + ' từ khóa vào ô từ khóa của ' + esc(clusterName(c)) +
+      (m.skipped ? ' (bỏ qua ' + m.skipped + ' từ đã có trong ô)' : '') + '.</span> Mở tab ' +
+      esc(clusterName(c)) + ' để xem / bấm Chạy.';
+  }
+});
+
+// ---- ĐÀO SÂU TỪ KHÓA ----
+// Bấm "Đào sâu" -> enqueue job {type:'deepdive', seed, count} — server tự
+// dựng prompt tiếng Anh cố định + gắn metadata seed; kết quả về được
+// server parse thành NHÓM (xem renderBridge) và hiện ngay trong khung chat.
+$('btnDeepdive').onclick = function () {
+  var seed = $('ddSeed').value.trim();
+  if (!seed) { $('ddMsg').innerHTML = '<span class="no">✘ Chưa nhập từ khóa gốc.</span>'; $('ddSeed').focus(); return; }
+  var n = Math.floor(Number($('ddCount').value) || 30);
+  if (!isFinite(n) || n <= 0) n = 30;
+  n = Math.max(5, Math.min(100, n));
+  $('ddCount').value = n;
+  $('ddMsg').innerHTML = '<span class="muted">Đang xếp job đào sâu "' + esc(seed) + '" vào hàng đợi…</span>';
+  post('/api/muse-bridge/enqueue', { type: 'deepdive', seed: seed, count: n }).then(function (r) {
+    if (r && !r.ok) { $('ddMsg').innerHTML = '<span class="no">✘ ' + esc(r.error || 'Không xếp job đào sâu được') + '</span>'; return; }
+    $('ddMsg').innerHTML = '<span class="ok">✔ Đã xếp job đào sâu "' + esc(seed) + '" — kết quả sẽ hiện trong khung chat bên dưới khi Muse.ai trả lời xong.</span>';
+    claudeSig = '';
+    refreshBridge();
+  }).catch(function (e) { $('ddMsg').innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'; });
+};
+$('ddSeed').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('btnDeepdive').click(); } });
+
+// Cập nhật số "Đã chọn" + nhãn nút Đẩy trong 1 khối kết quả đào sâu
+function ddUpdateCounts(block) {
+  var sel = block.querySelectorAll('.dd-kw:checked').length;
+  var cntEl = block.querySelector('.dd-sel-count');
+  if (cntEl) cntEl.textContent = sel;
+  var btn = block.querySelector('[data-dd-push]');
+  if (btn) {
+    btn.textContent = 'Đẩy ' + sel + ' từ khóa đã chọn sang ô từ khóa của Luồng đã chọn';
+    btn.disabled = sel === 0;
+  }
+}
+$('claudeChat').addEventListener('change', function (ev) {
+  if (ev.target && ev.target.classList && ev.target.classList.contains('dd-kw')) {
+    var block = ev.target.closest('.dd-block');
+    if (block) ddUpdateCounts(block);
+  }
+});
+$('claudeChat').addEventListener('click', function (ev) {
+  var el = ev.target;
+  if (!el || !el.closest) return;
+  var allBtn = el.closest('[data-dd-all]');
+  var noneBtn = el.closest('[data-dd-none]');
+  var pushBtn = el.closest('[data-dd-push]');
+  if (allBtn || noneBtn) {
+    var gi = (allBtn || noneBtn).getAttribute(allBtn ? 'data-dd-all' : 'data-dd-none');
+    var blockA = (allBtn || noneBtn).closest('.dd-block');
+    var grp = blockA ? blockA.querySelector('.dd-group[data-gi="' + gi + '"]') : null;
+    if (grp) {
+      Array.prototype.forEach.call(grp.querySelectorAll('.dd-kw'), function (cb) { cb.checked = !!allBtn; });
+      ddUpdateCounts(blockA);
+    }
+    return;
+  }
+  if (pushBtn) {
+    var block = pushBtn.closest('.dd-block');
+    if (!block) return;
+    var msgEl = block.querySelector('.kw-push-msg');
+    var selEl = block.querySelector('.kw-target');
+    var tid = selEl ? selEl.value : '';
+    var c = tid ? clusterByTid(tid) : (clusterList[0] || null);
+    if (!c) { if (msgEl) msgEl.innerHTML = '<span class="no">✘ Chưa có luồng nào để đẩy sang.</span>'; return; }
+    var picked = Array.prototype.map.call(block.querySelectorAll('.dd-kw:checked'), function (cb) { return cb.value; });
+    if (!picked.length) { if (msgEl) msgEl.innerHTML = '<span class="no">✘ Chưa chọn từ khóa nào.</span>'; return; }
+    var m = mergeHotKeywords(c.els.keywords.value, picked);
+    c.els.keywords.value = m.text;
+    persistSettings(c);
+    if (msgEl) {
+      msgEl.innerHTML = '<span class="ok">✔ Đã thêm ' + m.added + ' từ khóa vào ô từ khóa của ' + esc(clusterName(c)) +
+        (m.skipped ? ' (bỏ qua ' + m.skipped + ' từ đã có trong ô)' : '') + '.</span> Mở tab ' +
+        esc(clusterName(c)) + ' để xem / bấm Chạy.';
+    }
+  }
+});
+
+function claudeSendFromInput() {
+  var v = $('claudeInput').value.trim();
+  if (!v) return;
+  $('claudeInput').value = '';
+  claudeEnqueue(v);
+}
+$('btnClaudeSend').onclick = claudeSendFromInput;
+$('claudeInput').addEventListener('keydown', function (e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); claudeSendFromInput(); }
+});
+Array.prototype.forEach.call(document.querySelectorAll('#page-claude [data-preset]'), function (b) {
+  b.onclick = function () {
+    var p = CLAUDE_PRESETS[b.getAttribute('data-preset')];
+    if (p) claudeEnqueue(p);
+  };
+});
+$('btnClaudeClear').onclick = function () {
+  if (!confirm('Xóa toàn bộ lịch sử chat Muse? (Các prompt đang chờ/đang chạy trong hàng đợi vẫn được giữ nguyên.)')) return;
+  post('/api/muse-bridge/clear', {}).then(function () { claudeSig = ''; refreshBridge(); });
+};
+
+// ---- Câu hỏi mẫu TỰ THÊM + Form trả lời mặc định ----
+// Cả hai đều lưu bền PHÍA SERVER (state bridge) — UI chỉ hiển thị và gọi
+// API. Vẽ lại theo chữ ký riêng để vòng refresh 1,5s không phá nội dung
+// người dùng đang gõ trong form.
+var claudeTplSig = '';
+var claudeRfSig = '';
+var editingTplId = null;
+var claudeTplById = {};
+
+function renderTemplates(templates) {
+  var sig = templates.map(function (x) { return x.id + ':' + x.label + ':' + x.prompt; }).join('|');
+  if (sig === claudeTplSig) return;
+  claudeTplSig = sig;
+  claudeTplById = {};
+  $('claudeCustomPresets').innerHTML = templates.map(function (x) {
+    claudeTplById[x.id] = x;
+    return '<span class="preset-custom">' +
+      '<button type="button" class="preset-main" data-tpl-run="' + esc(x.id) + '" title="' + esc(x.prompt) + '">' + esc(x.label) + '</button>' +
+      '<button type="button" class="mini-btn" data-tpl-edit="' + esc(x.id) + '" title="Sửa mẫu này">✎</button>' +
+      '<button type="button" class="mini-btn" data-tpl-del="' + esc(x.id) + '" title="Xóa mẫu này">×</button>' +
+      '</span>';
+  }).join('');
+}
+
+$('claudeCustomPresets').addEventListener('click', function (ev) {
+  var el = ev.target;
+  if (!el || !el.getAttribute) return;
+  var runId = el.getAttribute('data-tpl-run');
+  var editId = el.getAttribute('data-tpl-edit');
+  var delId = el.getAttribute('data-tpl-del');
+  if (runId && claudeTplById[runId]) { claudeEnqueue(claudeTplById[runId].prompt); return; }
+  if (editId && claudeTplById[editId]) {
+    var x = claudeTplById[editId];
+    editingTplId = editId;
+    $('tplLabel').value = x.label;
+    $('tplPrompt').value = x.prompt;
+    $('btnTplAdd').textContent = '💾 Lưu sửa câu hỏi mẫu';
+    $('btnTplCancel').style.display = '';
+    $('tplMsg').textContent = 'Đang sửa mẫu "' + x.label + '"…';
+    $('tplLabel').focus();
+    return;
+  }
+  if (delId && claudeTplById[delId]) {
+    if (!confirm('Xóa câu hỏi mẫu "' + claudeTplById[delId].label + '"?')) return;
+    post('/api/muse-bridge/templates/delete', { id: delId }).then(function (r) {
+      if (r && !r.ok) { alert(r.error || 'Không xóa được mẫu'); return; }
+      if (editingTplId === delId) cancelTplEdit();
+      claudeTplSig = '';
+      refreshBridge();
+    }).catch(function (e) { alert((e && e.message) || 'Không xóa được mẫu'); });
+  }
+});
+
+function cancelTplEdit() {
+  editingTplId = null;
+  $('tplLabel').value = '';
+  $('tplPrompt').value = '';
+  $('btnTplAdd').textContent = '＋ Thêm câu hỏi mẫu';
+  $('btnTplCancel').style.display = 'none';
+  $('tplMsg').textContent = '';
+}
+$('btnTplCancel').onclick = cancelTplEdit;
+$('btnTplAdd').onclick = function () {
+  var label = $('tplLabel').value.trim();
+  var prompt = $('tplPrompt').value.trim();
+  if (!label) { $('tplMsg').innerHTML = '<span class="no">✘ Chưa nhập nhãn nút.</span>'; return; }
+  if (!prompt) { $('tplMsg').innerHTML = '<span class="no">✘ Chưa nhập nội dung câu hỏi.</span>'; return; }
+  var url = editingTplId ? '/api/muse-bridge/templates/update' : '/api/muse-bridge/templates';
+  var body = editingTplId ? { id: editingTplId, label: label, prompt: prompt } : { label: label, prompt: prompt };
+  post(url, body).then(function (r) {
+    if (r && !r.ok) { $('tplMsg').innerHTML = '<span class="no">✘ ' + esc(r.error || 'Không lưu được mẫu') + '</span>'; return; }
+    var wasEdit = !!editingTplId;
+    cancelTplEdit();
+    $('tplMsg').innerHTML = '<span class="ok">✔ Đã ' + (wasEdit ? 'lưu sửa' : 'thêm') + ' câu hỏi mẫu "' + esc(label) + '" — nút mới nằm cùng hàng với các nút mẫu ở trên.</span>';
+    claudeTplSig = '';
+    refreshBridge();
+  }).catch(function (e) { $('tplMsg').innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không lưu được mẫu') + '</span>'; });
+};
+
+function renderReplyForm(rf) {
+  var sig = (rf.enabled ? '1' : '0') + '|' + (rf.text || '');
+  if (sig === claudeRfSig) return;
+  // Đang gõ trong ô form / vừa tick công tắc thì không ghi đè từ server
+  var ae = document.activeElement;
+  if (ae === $('replyFormText') || ae === $('replyFormEnabled')) return;
+  claudeRfSig = sig;
+  $('replyFormEnabled').checked = !!rf.enabled;
+  $('replyFormText').value = rf.text || '';
+  $('replyFormState').textContent = rf.enabled ? 'BẬT' : 'tắt';
+}
+
+function saveReplyForm() {
+  var body = { enabled: $('replyFormEnabled').checked, text: $('replyFormText').value };
+  post('/api/muse-bridge/reply-form', body).then(function (r) {
+    if (r && !r.ok) { $('replyFormMsg').innerHTML = '<span class="no">✘ ' + esc(r.error || 'Không lưu được form') + '</span>'; return; }
+    claudeRfSig = ''; // để lần refresh tới đồng bộ lại đúng từ server
+    $('replyFormState').textContent = body.enabled ? 'BẬT' : 'tắt';
+    $('replyFormMsg').innerHTML = '<span class="ok">✔ Đã lưu form trả lời mặc định.</span>';
+    refreshBridge();
+  }).catch(function (e) { $('replyFormMsg').innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không lưu được form') + '</span>'; });
+}
+$('replyFormEnabled').addEventListener('change', saveReplyForm);
+$('replyFormText').addEventListener('change', saveReplyForm);
+
+function refreshBridge() {
+  fetch('/api/muse-bridge/status').then(function (r) { return r.json(); }).then(function (st) {
+    if (st && st.ok) renderBridge(st);
+  }).catch(function () {});
+}
+
+// ------------------------- KHỞI TẠO -------------------------
+// Dựng lại toàn bộ giao diện từ dữ liệu ĐÃ LƯU trên server (config + state):
+// F5 / đóng mở lại trình duyệt / tắt mở server đều KHÔNG mất gì.
+// Tab đang mở được khôi phục từ localStorage theo id luồng.
+fetch('/api/config').then(function (r) { return r.json(); }).then(function (cfg) {
+  renderKeyStatus(cfg);
+  renderUpdateCfg(cfg);
+  maybeAutoCheckUpdate(cfg);
+  var metas = (cfg.threads && cfg.threads.length) ? cfg.threads : [null];
+  metas.forEach(function (meta) {
+    var c = buildCluster(meta);
+    applySettings(c);
+  });
+  renumberClusters();
+  var saved = readSavedTab();
+  if (saved === 'claude') {
+    selectTab('claude');
+  } else {
+    var initial = null;
+    if (saved && saved !== 'config') initial = clusterByTid(saved);
+    if (saved === 'config') initial = null;
+    else if (!initial && saved !== 'config') initial = cfg.hasKey ? clusterList[0] : null;
+    selectTab(initial || null);
+    if (!cfg.hasKey && saved !== 'config' && !initial) selectTab(null);
+  }
+  refresh();
+}).catch(function () {
+  var c = buildCluster(null);
+  selectTab(c);
+  refresh();
+});
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>
