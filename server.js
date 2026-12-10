@@ -18,6 +18,7 @@ var http = require('http');
 var fs = require('fs');
 var path = require('path');
 var zlib = require('zlib');
+var crypto = require('crypto');
 var childProcess = require('child_process');
 var XLSX = require('./xlsx-mini.js');
 
@@ -92,6 +93,12 @@ var PARTNER_PROBE_TIMEOUT_MS = Number(process.env.PARTNER_PROBE_TIMEOUT_MS) || 1
 // chính máy người dùng (mặc định http://localhost:18610), xác thực bằng API
 // key dạng m2a_... (header Authorization: Bearer). Địa chỉ + key lưu trong
 // config.local.json (key là bí mật như API key đối tác — chỉ trả masked).
+// Từ bản 2026.12.10-6: demo TỰ QUẢN Muse2API — tự tìm thư mục Muse2API,
+// tự spawn nó chạy NGẦM (detached) và TỰ SINH API key truyền qua biến môi
+// trường MUSE2API_KEY khi spawn (Muse2API đọc key từ env này — đã đối
+// chiếu config.py của nó). Người dùng không phải tự mở Muse2API, không
+// phải lấy/dán key nữa; key thủ công (nếu người dùng tự đặt ở Cài đặt nâng
+// cao) vẫn được tôn trọng và TẮT chế độ key tự quản.
 var MUSE2API_DEFAULT_BASE = 'http://localhost:18610';
 var MUSE2API_TIMEOUT_MS = Number(process.env.MUSE2API_TIMEOUT_MS) || 300000; // chat qua Muse2API có thể chậm (timeout phía nó mặc định 600s)
 var MUSE2API_PROBE_TIMEOUT_MS = 8000; // timeout cho nút Kiểm tra kết nối Muse2API
@@ -148,7 +155,7 @@ function validMaxProducts(v, fallback) {
 //  - trước: { apiKey, cookies: [...], maxProducts } -> mỗi cookie = 1 luồng
 //  - cũ:    { apiKey, cookie: "...", maxProducts }  -> 1 luồng duy nhất
 function loadConfig() {
-  var cfg = { apiKey: '', threads: [], githubRepo: '', githubToken: '', autoCheckUpdate: true, muse2apiBase: MUSE2API_DEFAULT_BASE, muse2apiKey: '' };
+  var cfg = { apiKey: '', threads: [], githubRepo: '', githubToken: '', autoCheckUpdate: true, muse2apiBase: MUSE2API_DEFAULT_BASE, muse2apiKey: '', muse2apiKeyManaged: false, muse2apiDir: '' };
   try {
     if (fs.existsSync(CONFIG_FILE)) {
       var c = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
@@ -157,6 +164,12 @@ function loadConfig() {
       cfg.githubToken = String(c.githubToken || '');
       cfg.muse2apiBase = normalizeMuse2apiBase(c.muse2apiBase);
       cfg.muse2apiKey = String(c.muse2apiKey || '');
+      // Từ bản 2026.12.10-6: demo TỰ SINH + TỰ QUẢN key Muse2API
+      // (muse2apiKeyManaged=true). Config cũ (bản -5) chưa có cờ này ->
+      // false, và key người dùng đã dán tay ở bản -5 được TÔN TRỌNG
+      // nguyên vẹn (không ghi đè, không tự sinh đè lên).
+      cfg.muse2apiKeyManaged = c.muse2apiKeyManaged === true;
+      cfg.muse2apiDir = String(c.muse2apiDir || '');
       cfg.autoCheckUpdate = c.autoCheckUpdate !== false; // mặc định BẬT tự kiểm tra cập nhật khi mở web
       var defMp = validMaxProducts(c.maxProducts, '150');
       if (Array.isArray(c.threads) && c.threads.length) {
@@ -194,6 +207,8 @@ function saveConfig() {
       githubToken: localConfig.githubToken || '',
       muse2apiBase: normalizeMuse2apiBase(localConfig.muse2apiBase),
       muse2apiKey: localConfig.muse2apiKey || '',
+      muse2apiKeyManaged: localConfig.muse2apiKeyManaged === true,
+      muse2apiDir: String(localConfig.muse2apiDir || ''),
       autoCheckUpdate: localConfig.autoCheckUpdate !== false,
       threads: localConfig.threads.map(function (th) {
         return { id: th.id, cookie: th.cookie, maxProducts: th.maxProducts };
@@ -1271,10 +1286,13 @@ function publicConfig() {
     ghTokenHint: maskKey(localConfig.githubToken),
     autoCheckUpdate: localConfig.autoCheckUpdate !== false,
     // Muse2API: địa chỉ trả nguyên (không bí mật); key CHỈ trả trạng thái
-    // đã lưu + dạng che — tuyệt đối không trả nguyên văn key.
+    // đã lưu + dạng che — tuyệt đối không trả nguyên văn key. Từ bản
+    // 2026.12.10-6 key thường do DEMO TỰ SINH/TỰ QUẢN (muse2apiKeyManaged).
     muse2apiBase: normalizeMuse2apiBase(localConfig.muse2apiBase),
     hasMuse2apiKey: !!String(localConfig.muse2apiKey || '').trim(),
     muse2apiKeyHint: maskKey(localConfig.muse2apiKey),
+    muse2apiKeyManaged: localConfig.muse2apiKeyManaged === true,
+    muse2apiDir: String(localConfig.muse2apiDir || ''),
     threads: threadOrder.map(function (id) {
       var t = threads[id];
       var ck = String(t.cookie || '');
@@ -1409,7 +1427,11 @@ async function fetchHotKeywords(t) {
 //   <key m2a_...>) -> choices[0].message.content là câu trả lời.
 // Muse2API tự lo phiên trình duyệt/tài khoản Muse của nó (người dùng
 // import cookie tài khoản Muse vào trang quản trị Muse2API 1 lần) — demo
-// KHÔNG cần extension, KHÔNG cần mở tab muse.ai, chỉ cần Muse2API đang chạy.
+// KHÔNG cần extension, KHÔNG cần mở tab muse.ai.
+// Từ bản 2026.12.10-6 demo còn TỰ QUẢN cả tiến trình Muse2API: tự tìm
+// thư mục, tự spawn chạy ngầm (detached) và tự sinh API key truyền qua env
+// MUSE2API_KEY — người dùng không phải tự mở Muse2API, không phải lấy/
+// dán key (xem khối QUẢN LÝ TIẾN TRÌNH MUSE2API bên dưới).
 //
 // Server demo vẫn giữ HÀNG ĐỢI + LỊCH SỬ CHAT trong file state riêng
 // state/muse-bridge.json (giữ tên file cũ để không mất lịch sử các bản
@@ -1550,6 +1572,300 @@ function buildDeepdivePrompt(seed, n) {
     'Give about ' + n + ' keywords in total. English only, no explanations, no intro, no conclusion.';
 }
 
+// ------------------- QUẢN LÝ TIẾN TRÌNH MUSE2API (tự chạy ngầm) -------------------
+// Demo tự tìm Muse2API trên máy người dùng và spawn nó chạy ngầm:
+//  - Thứ tự tìm: thư mục con "muse2api/" trong thư mục demo -> thư mục
+//    ngang cấp "../muse2api/" -> đường dẫn người dùng đặt trong config
+//    muse2apiDir (ô ⚙ Cài đặt nâng cao).
+//  - Nhận diện: có Muse2API_Studio.exe -> bản "portable" (chạy thẳng exe);
+//    có windows_standalone.py + .venv\Scripts\python.exe -> bản "source"
+//    (chạy python đó với args ["windows_standalone.py", "run"], cwd là thư
+//    mục Muse2API — đúng cách 02_CHAY_MUSE2API.bat của nó chạy); có
+//    windows_standalone.py nhưng THIẾU .venv -> "notinstalled" (chưa chạy
+//    01_CAI_DAT.bat).
+//  - Spawn: detached + windowsHide, stdout/stderr nối vào state/muse2api.log.
+//    TUYỆT ĐỐI không ghi key ra log. Demo KHÔNG kill Muse2API khi demo
+//    tắt — nó là dịch vụ ngầm độc lập (detached + unref).
+//  - Key: demo tự sinh 1 key ngẫu nhiên "m2a_" + 48 ký tự hex, lưu trong
+//    config.local.json (muse2apiKeyManaged=true) và truyền qua env
+//    MUSE2API_KEY khi spawn — Muse2API dùng đúng key đó (config.py của nó
+//    lấy api_key từ env MUSE2API_KEY). Người dùng đặt key thủ công ở Cài
+//    đặt nâng cao -> muse2apiKeyManaged=false, demo tôn trọng key đó.
+//  - Việc quản tiến trình chỉ có ý nghĩa trên Windows (máy người dùng);
+//    nền khác -> trạng thái "unsupported", không spawn, không crash.
+//    Biến môi trường MUSE2API_LAUNCH_OVERRIDE là MÓC TEST: khi được đặt,
+//    lệnh spawn dùng giá trị này (dạng "lệnh arg1 arg2...", tách theo
+//    khoảng trắng — đường dẫn không chứa dấu cách) thay cho lệnh thật,
+//    và việc quản tiến trình được phép chạy cả ngoài Windows.
+
+var MUSE2API_LOG_FILE = path.join(STATE_DIR, 'muse2api.log');
+var m2aProc = {
+  child: null,        // ChildProcess do CHÍNH demo spawn (managed) — null nếu không quản tiến trình nào
+  pid: null,
+  startingAt: 0,      // mốc thời gian spawn gần nhất
+  lastAttemptAt: 0,   // mốc lần thử spawn gần nhất (chống spawn dồn dập)
+  lastExit: null,     // { code, signal, at } của tiến trình managed vừa thoát
+  spawnError: ''      // lỗi spawn gần nhất (nếu có)
+};
+
+function genMuse2apiKey() {
+  return 'm2a_' + crypto.randomBytes(24).toString('hex');
+}
+
+// Đảm bảo demo LUÔN có 1 API key Muse2API để dùng: đã có key (tự quản hay
+// thủ công) thì giữ nguyên; chưa có thì TỰ SINH key mới, đánh dấu managed
+// và lưu config nguyên tử ngay. Trả về key hiệu lực.
+function ensureMuse2apiKey() {
+  var k = String(localConfig.muse2apiKey || '').trim();
+  if (k) return k;
+  localConfig.muse2apiKey = genMuse2apiKey();
+  localConfig.muse2apiKeyManaged = true;
+  saveConfig();
+  return localConfig.muse2apiKey;
+}
+
+// Cổng Muse2API sẽ nghe: parse từ muse2apiBase (người dùng có thể đã đổi
+// cổng ở Cài đặt nâng cao), không parse được thì mặc định 18610.
+function muse2apiPort() {
+  try {
+    var u = new URL(normalizeMuse2apiBase(localConfig.muse2apiBase));
+    var p = parseInt(u.port, 10);
+    if (p > 0 && p < 65536) return p;
+  } catch (e) {}
+  return 18610;
+}
+
+// Ghi 1 dòng vào log tiến trình Muse2API (state/muse2api.log, nối tiếp,
+// có mốc thời gian). CHỈ ghi sự kiện vận hành — không bao giờ ghi env/key.
+function m2aLog(line) {
+  try {
+    if (!fs.existsSync(STATE_DIR)) fs.mkdirSync(STATE_DIR, { recursive: true });
+    fs.appendFileSync(MUSE2API_LOG_FILE, '[' + new Date().toISOString() + '] ' + line + '\n', 'utf8');
+  } catch (e) { /* log lỗi thì bỏ qua, không làm hỏng luồng chính */ }
+}
+
+function muse2apiDirExists(dir) {
+  try { return !!dir && fs.existsSync(dir) && fs.statSync(dir).isDirectory(); } catch (e) { return false; }
+}
+
+// Tìm Muse2API theo đúng thứ tự ưu tiên đã chốt. Trả:
+// { found, kind: 'portable'|'source'|'notinstalled'|'none', dir, exe, python }
+function findMuse2api() {
+  var candidates = [
+    path.join(ROOT, 'muse2api'),
+    path.join(ROOT, '..', 'muse2api'),
+    String(localConfig.muse2apiDir || '').trim()
+  ];
+  var seenDir = {};
+  for (var i = 0; i < candidates.length; i++) {
+    var dir = candidates[i];
+    if (!dir || seenDir[dir]) continue;
+    seenDir[dir] = true;
+    if (!muse2apiDirExists(dir)) continue;
+    var exe = path.join(dir, 'Muse2API_Studio.exe');
+    if (fs.existsSync(exe)) {
+      return { found: true, kind: 'portable', dir: dir, exe: exe, python: '' };
+    }
+    var entry = path.join(dir, 'windows_standalone.py');
+    if (fs.existsSync(entry)) {
+      var venvPy = path.join(dir, '.venv', 'Scripts', 'python.exe');
+      if (fs.existsSync(venvPy)) {
+        return { found: true, kind: 'source', dir: dir, exe: '', python: venvPy };
+      }
+      // Có mã nguồn nhưng chưa cài đặt (.venv chưa có) — dừng ở đây luôn:
+      // đây rõ ràng là thư mục Muse2API người dùng đã đặt, chỉ thiếu bước cài.
+      return { found: true, kind: 'notinstalled', dir: dir, exe: '', python: '' };
+    }
+    // Thư mục tồn tại nhưng không có dấu hiệu Muse2API -> tìm tiếp ứng viên sau.
+  }
+  return { found: false, kind: 'none', dir: '', exe: '', python: '' };
+}
+
+// Quản tiến trình chỉ chạy trên Windows; móc test override thì cho phép
+// ở mọi nền (để test trên Linux bằng mock).
+function m2aSupported() {
+  return process.platform === 'win32' || !!String(process.env.MUSE2API_LAUNCH_OVERRIDE || '').trim();
+}
+
+// Spawn Muse2API chạy ngầm bằng key demo đang giữ (env MUSE2API_KEY) và
+// cổng suy từ muse2apiBase (env MUSE2API_PORT). Trả { ok, error?, message? }.
+function spawnMuse2api(reason) {
+  if (m2aProc.child) return { ok: true, already: true, message: 'Muse2API do demo quản đang chạy rồi.' };
+  var d = findMuse2api();
+  if (!d.found) return { ok: false, error: 'notfound', message: 'Chưa thấy thư mục Muse2API.' };
+  if (d.kind === 'notinstalled') return { ok: false, error: 'notinstalled', message: 'Thư mục Muse2API chưa cài đặt (thiếu .venv).' };
+  if (!m2aSupported()) return { ok: false, error: 'unsupported', message: 'Nền tảng này demo không tự chạy Muse2API được.' };
+  var key = ensureMuse2apiKey();
+  var port = muse2apiPort();
+  var env = {};
+  Object.keys(process.env).forEach(function (k) { env[k] = process.env[k]; });
+  env.MUSE2API_KEY = key;
+  env.MUSE2API_PORT = String(port);
+  var override = String(process.env.MUSE2API_LAUNCH_OVERRIDE || '').trim();
+  var cmd, args;
+  if (override) {
+    var parts = override.split(/\s+/).filter(Boolean);
+    cmd = parts[0];
+    args = parts.slice(1);
+  } else if (d.kind === 'portable') {
+    cmd = d.exe;
+    args = [];
+  } else {
+    cmd = d.python;
+    args = ['windows_standalone.py', 'run'];
+  }
+  var fd = null;
+  try {
+    if (!fs.existsSync(STATE_DIR)) fs.mkdirSync(STATE_DIR, { recursive: true });
+    fd = fs.openSync(MUSE2API_LOG_FILE, 'a');
+  } catch (e) { fd = null; }
+  var child = null;
+  try {
+    child = childProcess.spawn(cmd, args, {
+      cwd: d.dir || ROOT,
+      env: env,
+      detached: true,
+      windowsHide: true,
+      stdio: ['ignore', fd === null ? 'ignore' : fd, fd === null ? 'ignore' : fd]
+    });
+  } catch (e) {
+    if (fd !== null) { try { fs.closeSync(fd); } catch (e2) {} }
+    m2aProc.spawnError = (e && e.message) || String(e);
+    m2aProc.lastAttemptAt = Date.now();
+    m2aLog('Spawn Muse2API THẤT BẠI (' + reason + '): ' + m2aProc.spawnError);
+    return { ok: false, error: 'spawnfail', message: m2aProc.spawnError };
+  }
+  if (fd !== null) { try { fs.closeSync(fd); } catch (e) {} }
+  m2aProc.child = child;
+  m2aProc.pid = child.pid || null;
+  m2aProc.startingAt = Date.now();
+  m2aProc.lastAttemptAt = Date.now();
+  m2aProc.spawnError = '';
+  // Log sự kiện spawn — chỉ loại/cổng/lý do, TUYỆT ĐỐI không log key/env.
+  m2aLog('Đã spawn Muse2API (' + (override ? 'override' : d.kind) + ', pid ' + (child.pid || '?') + ', cổng ' + port + ', lý do: ' + reason + ').');
+  child.on('error', function (err) {
+    m2aLog('Muse2API (managed) lỗi tiến trình: ' + ((err && err.message) || err));
+    if (m2aProc.child === child) { m2aProc.child = null; m2aProc.pid = null; }
+    m2aProc.spawnError = (err && err.message) || String(err);
+  });
+  child.on('exit', function (code, signal) {
+    m2aLog('Muse2API (managed) đã thoát (code ' + code + ', signal ' + (signal || '-') + ').');
+    if (m2aProc.child === child) { m2aProc.child = null; m2aProc.pid = null; }
+    m2aProc.lastExit = { code: code, signal: signal || null, at: new Date().toISOString() };
+    apiProbe.at = 0; // tiến trình vừa thoát -> lần /status tới thăm dò lại ngay
+  });
+  child.unref(); // demo tắt thì Muse2API vẫn chạy ngầm độc lập — KHÔNG kill theo demo
+  return { ok: true, pid: child.pid || null, message: 'Đã khởi động Muse2API chạy ngầm.' };
+}
+
+var m2aEnsureBusy = false;
+
+// Đảm bảo Muse2API đang chạy: đã có bản do demo quản -> thôi; đã có
+// Muse2API nào đó trả lời /healthz ở địa chỉ cấu hình -> KHÔNG spawn
+// trùng (kể cả bản chạy bên ngoài / bản managed còn sót từ lần demo trước);
+// chưa có gì -> spawn mới. Dùng lúc server demo khởi động + endpoint
+// /api/muse2api/ensure.
+async function muse2apiEnsureRunning(reason) {
+  if (m2aProc.child) return { ok: true, message: 'Muse2API do demo quản đang chạy.' };
+  if (m2aEnsureBusy) return { ok: true, message: 'Đang khởi động Muse2API…' };
+  var d = findMuse2api();
+  if (!d.found) return { ok: false, error: 'notfound', message: 'Chưa thấy thư mục Muse2API — giải nén Muse2API vào thư mục con "muse2api" ngay trong thư mục demo (hoặc trỏ đường dẫn ở ⚙ Cài đặt nâng cao).' };
+  if (d.kind === 'notinstalled') return { ok: false, error: 'notinstalled', message: 'Đã thấy thư mục Muse2API nhưng chưa cài đặt — mở thư mục đó và chạy 01_CAI_DAT.bat 1 lần trước.' };
+  if (!m2aSupported()) return { ok: false, error: 'unsupported', message: 'Máy này không phải Windows — demo không tự chạy Muse2API được; hãy tự mở Muse2API như trước.' };
+  m2aEnsureBusy = true;
+  try {
+    var base = normalizeMuse2apiBase(localConfig.muse2apiBase);
+    var alive = false;
+    try {
+      var h = await muse2apiRaw(base, '/healthz', null, 3000, null);
+      alive = h.status >= 200 && h.status < 300;
+    } catch (e) { alive = false; }
+    if (alive) {
+      refreshApiProbe();
+      return { ok: true, message: 'Muse2API đã chạy sẵn ở ' + base + ' — demo không spawn trùng.' };
+    }
+    if (m2aProc.lastAttemptAt && (Date.now() - m2aProc.lastAttemptAt < 5000)) {
+      return { ok: true, message: 'Vừa mới thử khởi động Muse2API — chờ ít giây rồi kiểm tra lại trạng thái.' };
+    }
+    var r = spawnMuse2api(reason);
+    if (r.ok) {
+      // Muse2API cần ít giây để mở cổng — hẹn thăm dò lại để trạng thái
+      // kịp chuyển starting -> ok mà không phải chờ vòng poll thường.
+      setTimeout(function () { apiProbe.at = 0; refreshApiProbe(); }, 1500);
+      setTimeout(function () { apiProbe.at = 0; refreshApiProbe(); }, 5000);
+      setTimeout(function () { apiProbe.at = 0; refreshApiProbe(); }, 12000);
+    }
+    return r;
+  } finally {
+    m2aEnsureBusy = false;
+  }
+}
+
+// Dừng tiến trình managed hiện tại (chờ thoát hẳn, tối đa ~5 giây). Trên
+// Windows dùng taskkill /T /F để dọn cả cây tiến trình con (Chromium của
+// Muse2API); nền khác SIGTERM rồi SIGKILL dự phòng.
+function killM2aChild(child, pid) {
+  return new Promise(function (resolve) {
+    var done = false;
+    function fin() { if (!done) { done = true; resolve(); } }
+    if (!child || child.exitCode !== null || child.signalCode) return fin();
+    child.once('exit', fin);
+    try {
+      if (process.platform === 'win32' && pid) {
+        var tk = childProcess.spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
+        tk.on('error', function () { try { child.kill(); } catch (e) {} });
+        tk.on('exit', function (code) { if (code !== 0) { try { child.kill(); } catch (e) {} } });
+      } else {
+        child.kill('SIGTERM');
+        setTimeout(function () { try { child.kill('SIGKILL'); } catch (e) {} }, 2000);
+      }
+    } catch (e) {}
+    setTimeout(fin, 5000);
+  });
+}
+
+// Khởi động lại: CHỈ áp dụng cho tiến trình do demo quản. Tiến trình chạy
+// bên ngoài thì demo không đụng vào (báo rõ để UI hiện hướng dẫn).
+async function muse2apiRestartManaged() {
+  var child = m2aProc.child;
+  if (!child) {
+    return { ok: false, error: 'notmanaged', message: 'Demo không quản tiến trình Muse2API nào — bản đang chạy (nếu có) là do bạn tự mở bên ngoài, demo không khởi động lại thay được.' };
+  }
+  var pid = m2aProc.pid;
+  m2aLog('Khởi động lại Muse2API (managed, pid ' + (pid || '?') + ') theo yêu cầu từ giao diện.');
+  await killM2aChild(child, pid);
+  if (m2aProc.child === child) { m2aProc.child = null; m2aProc.pid = null; }
+  apiProbe.at = 0;
+  return spawnMuse2api('restart');
+}
+
+// Trạng thái tiến trình Muse2API gộp cho /status: kết hợp nhận diện thư
+// mục + tiến trình managed đang giữ + kết quả thăm dò API gần nhất.
+// procState: running-managed | running-external | starting | stopped |
+// notinstalled | notfound | key-mismatch | unsupported.
+function muse2apiProcStatus() {
+  var d = findMuse2api();
+  var st;
+  if (!d.found) st = 'notfound';
+  else if (d.kind === 'notinstalled') st = 'notinstalled';
+  else if (!m2aSupported()) st = 'unsupported';
+  else if (m2aProc.child) st = (apiProbe.state === 'ok') ? 'running-managed' : 'starting';
+  else if (apiProbe.state === 'ok') st = 'running-external';
+  else if (apiProbe.state === 'badkey') st = 'key-mismatch';
+  else st = 'stopped';
+  return {
+    found: d.found,
+    kind: d.kind,
+    dir: d.dir,
+    managed: !!localConfig.muse2apiKeyManaged,
+    procState: st,
+    pid: m2aProc.pid || null,
+    canRestart: !!m2aProc.child,
+    lastExit: m2aProc.lastExit || null,
+    spawnError: m2aProc.spawnError || ''
+  };
+}
+
 // ------------------------- CLIENT MUSE2API + PHÂN LOẠI LỖI -------------------------
 
 function apiError(msg, type) {
@@ -1612,13 +1928,13 @@ async function probeMuse2api(base, key) {
   try {
     h = await muse2apiRaw(base, '/healthz', null, MUSE2API_PROBE_TIMEOUT_MS, null);
   } catch (e) {
-    return { state: 'unreachable', message: 'Không gọi được Muse2API tại ' + base + ' (' + apiNetText(e) + '). Hãy mở app Muse2API trên máy bạn trước, rồi kiểm tra lại.' };
+    return { state: 'unreachable', message: 'Không gọi được Muse2API tại ' + base + ' (' + apiNetText(e) + '). Demo tự chạy Muse2API ngầm khi thấy thư mục muse2api/ cạnh demo — xem trạng thái ở tab 🧰 Công cụ của popup chat.' };
   }
   if (h.status < 200 || h.status >= 300) {
     return { state: 'unknown', message: 'Địa chỉ ' + base + ' có phản hồi nhưng /healthz trả HTTP ' + h.status + (h.message ? ': ' + h.message : '') + ' — có thể đây không phải Muse2API. Kiểm tra lại địa chỉ.' };
   }
   if (!key) {
-    return { state: 'badkey', message: 'Muse2API đang chạy tại ' + base + ' nhưng CHƯA có API key — hãy dán key dạng m2a_... (lấy trong trang quản trị Muse2API) vào ô API key rồi bấm Lưu.' };
+    return { state: 'badkey', message: 'Muse2API đang chạy tại ' + base + ' nhưng demo CHƯA có API key nào. Từ bản 2026.12.10-6 demo tự sinh key — trạng thái này chỉ xảy ra thoáng qua lúc khởi động; chờ ít giây rồi kiểm tra lại.' };
   }
   var m;
   try {
@@ -1627,7 +1943,14 @@ async function probeMuse2api(base, key) {
     return { state: 'unreachable', message: 'Muse2API tại ' + base + ' trả lời /healthz nhưng gọi /v1/models lại lỗi (' + apiNetText(e) + '). Thử kiểm tra lại sau ít giây.' };
   }
   if (m.status === 401) {
-    return { state: 'badkey', message: 'Muse2API từ chối API key (HTTP 401' + (m.message ? ': ' + m.message : '') + '). Key sai hoặc đã bị đổi — lấy lại key m2a_... trong trang quản trị Muse2API.' };
+    // Key đang kiểm tra CHÍNH LÀ key demo tự sinh/tự quản -> 401 gần như
+    // chắc chắn nghĩa là Muse2API đang trả lời ở địa chỉ này là một bản
+    // chạy BÊN NGOÀI với key khác (bản do demo spawn luôn dùng đúng key
+    // demo truyền qua env).
+    if (localConfig.muse2apiKeyManaged && key === String(localConfig.muse2apiKey || '').trim()) {
+      return { state: 'badkey', message: 'Muse2API đang chạy ở ' + base + ' TỪ CHỐI key của demo (HTTP 401' + (m.message ? ': ' + m.message : '') + ') — đang có Muse2API chạy BÊN NGOÀI với key khác. Hãy tắt Muse2API bên ngoài đó để demo tự chạy bản của nó, hoặc dán đúng key của bản đang chạy ở ⚙ Cài đặt nâng cao.' };
+    }
+    return { state: 'badkey', message: 'Muse2API từ chối API key (HTTP 401' + (m.message ? ': ' + m.message : '') + '). Key sai hoặc đã bị đổi — kiểm tra lại key ở ⚙ Cài đặt nâng cao (tab 🧰 Công cụ).' };
   }
   if (m.status < 200 || m.status >= 300) {
     return { state: 'unknown', message: 'Muse2API /v1/models trả HTTP ' + m.status + (m.message ? ': ' + m.message : '') + '.' };
@@ -1648,13 +1971,17 @@ function setApiProbe(state, message) {
 
 function currentApiState() {
   if (!String(localConfig.muse2apiKey || '').trim()) return 'unset';
+  // Tiến trình managed vừa spawn, API chưa kịp lên -> 'starting' thay vì
+  // 'unreachable' để UI báo "đang khởi động" cho đúng thực tế. Riêng
+  // badkey thì vẫn để nguyên (lỗi thật, không phải đang lên).
+  if (m2aProc.child && apiProbe.state !== 'ok' && apiProbe.state !== 'badkey') return 'starting';
   return apiProbe.state || 'unknown';
 }
 
 function refreshApiProbe() {
   var key = String(localConfig.muse2apiKey || '').trim();
   if (!key) {
-    setApiProbe('unset', 'Chưa cấu hình API key Muse2API — dán key m2a_... ở tab 🧰 Công cụ của popup chat.');
+    setApiProbe('unset', 'Chưa có API key Muse2API — demo sẽ tự sinh key khi khởi động xong; chờ ít giây rồi kiểm tra lại.');
     return;
   }
   if (apiProbe.probing || (Date.now() - apiProbe.at < MUSE2API_PROBE_TTL_MS)) return;
@@ -1672,7 +1999,7 @@ async function callMuse2apiChat(prompt) {
   var base = normalizeMuse2apiBase(localConfig.muse2apiBase);
   var key = String(localConfig.muse2apiKey || '').trim();
   if (!key) {
-    throw apiError('Chưa cấu hình API key Muse2API — dán key m2a_... ở tab 🧰 Công cụ của popup chat rồi gửi lại.', 'badkey');
+    throw apiError('Demo chưa có API key Muse2API — chờ ít giây để demo tự sinh key rồi gửi lại (hoặc xem trạng thái ở tab 🧰 Công cụ).', 'badkey');
   }
   var r;
   try {
@@ -1688,13 +2015,13 @@ async function callMuse2apiChat(prompt) {
     if (e && e.name === 'AbortError') {
       throw apiError('Muse2API quá ' + Math.round(MUSE2API_TIMEOUT_MS / 1000) + ' giây không trả lời (timeout). Muse2API có thể đang bận hoặc tài khoản Muse bị chậm — thử gửi lại sau.', 'timeout');
     }
-    throw apiError('Không gọi được Muse2API tại ' + base + ' (' + apiNetText(e) + '). Hãy mở app Muse2API trên máy bạn trước rồi gửi lại.', 'unreachable');
+    throw apiError('Không gọi được Muse2API tại ' + base + ' (' + apiNetText(e) + '). Demo tự chạy Muse2API ngầm khi thấy thư mục muse2api/ cạnh demo — kiểm tra trạng thái ở tab 🧰 Công cụ rồi gửi lại.', 'unreachable');
   }
   if (r.status === 401) {
-    throw apiError('Muse2API từ chối API key (HTTP 401' + (r.message ? ': ' + r.message : '') + '). Key sai hoặc đã bị đổi — lấy lại key m2a_... trong trang quản trị Muse2API, dán vào tab 🧰 Công cụ rồi gửi lại.', 'badkey');
+    throw apiError('Muse2API từ chối API key (HTTP 401' + (r.message ? ': ' + r.message : '') + '). Nếu đang có Muse2API chạy bên ngoài với key khác, hãy tắt nó để demo tự quản; nếu bạn dùng key thủ công, kiểm tra lại key ở ⚙ Cài đặt nâng cao (tab 🧰 Công cụ) rồi gửi lại.', 'badkey');
   }
   if (r.status === 400 && String(r.rawText || '').indexOf('没有可用账号') !== -1) {
-    throw apiError('Muse2API chưa có tài khoản Muse khả dụng (' + (r.message || '没有可用账号') + '). Hãy mở trang quản trị Muse2API và IMPORT COOKIE tài khoản Muse trước, rồi gửi lại.', 'noaccount');
+    throw apiError('Muse2API chưa có tài khoản Muse khả dụng (' + (r.message || '没有可用账号') + '). Hãy mở TRANG QUẢN TRỊ Muse2API (nút "Mở trang quản trị Muse2API" ở tab 🧰 Công cụ) và ĐĂNG NHẬP / IMPORT COOKIE tài khoản Muse 1 lần, rồi gửi lại.', 'noaccount');
   }
   if (r.status < 200 || r.status >= 300) {
     throw apiError('Muse2API trả HTTP ' + r.status + (r.message ? ': ' + r.message : '') + '.', 'unknown');
@@ -1732,6 +2059,7 @@ function finishBridgeJob(job, ok, text, errInfo) {
     role: 'assistant', at: job.finishedAt, jobId: job.id,
     ok: ok,
     text: ok ? job.text : ('⚠ ' + job.error),
+    errorType: ok ? '' : job.errorType,
     keywords: job.keywords,
     groups: job.groups || null,
     type: job.type || 'chat',
@@ -1816,9 +2144,10 @@ function bridgePublicStatus() {
     apiConfigured: !!String(localConfig.muse2apiKey || '').trim(),
     apiState: st,
     apiMessage: st === 'unset'
-      ? 'Chưa cấu hình API key Muse2API — dán key m2a_... ở tab 🧰 Công cụ của popup chat.'
+      ? 'Chưa có API key Muse2API — demo sẽ tự sinh key khi khởi động xong; chờ ít giây rồi kiểm tra lại.'
       : (apiProbe.message || ''),
     base: normalizeMuse2apiBase(localConfig.muse2apiBase),
+    muse2apiProc: muse2apiProcStatus(),
     queueLength: queued,
     runningCount: running,
     jobs: bridge.jobs.slice(-10).map(function (j) {
@@ -2297,15 +2626,26 @@ var server = http.createServer(async function (req, res) {
       return sendJson(res, 200, bridgePublicStatus());
     }
 
-    // ---- Cấu hình Muse2API (địa chỉ + API key) ----
-    // Key là bí mật: chỉ ghi đè khi có key mới (để trống = giữ key đã lưu,
-    // giống hệt cách xử lý API key đối tác); clearKey=true mới xóa hẳn.
+    // ---- Cấu hình Muse2API (địa chỉ + API key + thư mục) ----
+    // Từ bản 2026.12.10-6, key mặc định do DEMO TỰ SINH/TỰ QUẢN — mục này
+    // chỉ còn là ⚙ Cài đặt nâng cao. Key là bí mật: chỉ ghi đè khi có key
+    // mới (để trống = giữ key hiện tại). Người dùng DÁN KEY THỦ CÔNG ->
+    // muse2apiKeyManaged=false (tắt chế độ demo tự quản key). clearKey=true
+    // -> bỏ key hiện tại và demo TỰ SINH key managed mới ngay.
     // Response chỉ trả trạng thái đã lưu + key dạng che.
     if (req.method === 'POST' && p === '/api/muse2api/config') {
       var mcb = await readBody(req);
       if (typeof mcb.base === 'string') localConfig.muse2apiBase = normalizeMuse2apiBase(mcb.base);
-      if (typeof mcb.key === 'string' && mcb.key.trim()) localConfig.muse2apiKey = mcb.key.trim();
-      if (mcb.clearKey === true) localConfig.muse2apiKey = '';
+      if (typeof mcb.dir === 'string') localConfig.muse2apiDir = mcb.dir.trim();
+      if (typeof mcb.key === 'string' && mcb.key.trim()) {
+        localConfig.muse2apiKey = mcb.key.trim();
+        localConfig.muse2apiKeyManaged = false; // key thủ công -> demo không tự quản key nữa
+      }
+      if (mcb.clearKey === true) {
+        localConfig.muse2apiKey = '';
+        localConfig.muse2apiKeyManaged = true;
+        ensureMuse2apiKey(); // sinh ngay key managed mới để thay key vừa bỏ
+      }
       saveConfig();
       apiProbe.at = 0; // cấu hình đổi -> lần /status tới thăm dò lại ngay
       refreshApiProbe();
@@ -2314,7 +2654,42 @@ var server = http.createServer(async function (req, res) {
         ok: true,
         muse2apiBase: normalizeMuse2apiBase(localConfig.muse2apiBase),
         hasMuse2apiKey: !!String(localConfig.muse2apiKey || '').trim(),
-        muse2apiKeyHint: maskKey(localConfig.muse2apiKey)
+        muse2apiKeyHint: maskKey(localConfig.muse2apiKey),
+        muse2apiKeyManaged: localConfig.muse2apiKeyManaged === true,
+        muse2apiDir: String(localConfig.muse2apiDir || ''),
+        muse2apiProc: muse2apiProcStatus()
+      });
+    }
+
+    // ---- Khởi động Muse2API chạy ngầm (nút ▶ ở tab Công cụ) ----
+    // Demo tự tìm thư mục Muse2API + spawn detached bằng key demo đang
+    // giữ. Đã có Muse2API trả lời /healthz thì KHÔNG spawn trùng.
+    if (req.method === 'POST' && p === '/api/muse2api/ensure') {
+      var ens = await muse2apiEnsureRunning('ui');
+      apiProbe.at = 0;
+      refreshApiProbe();
+      return sendJson(res, 200, {
+        ok: !!ens.ok,
+        message: ens.message || '',
+        error: ens.error || '',
+        apiState: currentApiState(),
+        muse2apiProc: muse2apiProcStatus()
+      });
+    }
+
+    // ---- Khởi động lại Muse2API ----
+    // CHỈ khởi động lại được tiến trình do demo quản (managed). Tiến trình
+    // chạy bên ngoài -> 400 kèm hướng dẫn (demo không đụng vào).
+    if (req.method === 'POST' && p === '/api/muse2api/restart') {
+      var rst = await muse2apiRestartManaged();
+      apiProbe.at = 0;
+      refreshApiProbe();
+      return sendJson(res, rst.ok ? 200 : 400, {
+        ok: !!rst.ok,
+        message: rst.message || '',
+        error: rst.error || '',
+        apiState: currentApiState(),
+        muse2apiProc: muse2apiProcStatus()
       });
     }
 
@@ -2838,6 +3213,11 @@ var server = http.createServer(async function (req, res) {
 });
 
 initThreads();
+// Muse2API tự quản (từ bản 2026.12.10-6): đảm bảo demo luôn có sẵn 1 API
+// key của riêng nó TRƯỚC khi nhận request — chưa có key thì tự sinh +
+// đánh dấu managed + lưu config ngay (key người dùng đã đặt thủ công ở các
+// bản trước được tôn trọng nguyên vẹn, không sinh đè).
+ensureMuse2apiKey();
 server.listen(PORT, function () {
   console.log('Shopee Pipeline Demo (đa luồng) đang chạy: http://localhost:' + PORT);
   // Chat Bot Muse: thăm dò trạng thái Muse2API + xử lý tiếp các job chat
@@ -2845,6 +3225,14 @@ server.listen(PORT, function () {
   // về queued lúc nạp state).
   refreshApiProbe();
   kickBridgeQueue();
+  // Tự chạy Muse2API ngầm nếu tìm thấy thư mục của nó và chưa có bản nào
+  // đang chạy ở địa chỉ cấu hình (không spawn trùng). Demo tắt thì
+  // Muse2API vẫn chạy tiếp — nó là dịch vụ ngầm độc lập.
+  muse2apiEnsureRunning('startup').then(function (r) {
+    if (r && (r.ok || r.error)) {
+      console.log('- Muse2API: ' + (r.message || r.error || ''));
+    }
+  }, function (e) { console.error('Lỗi tự khởi động Muse2API:', (e && e.message) || e); });
   threadOrder.forEach(function (id) {
     var t = threads[id];
     if (t.state.input && !t.state.finished) {

@@ -105,31 +105,58 @@ Popup **🤖 Chat Muse** cho bạn "xin từ khoá" theo ngành từ Muse rồi
 > lái phiên muse.ai nữa** (đã gỡ hẳn extension `muse-bridge-extension`).
 > Demo nay gọi thẳng **Muse2API** — một server API chạy trên chính máy của
 > bạn — nên **KHÔNG cần cài extension, KHÔNG cần mở tab muse.ai**. Muse2API
-> tự lo phiên trình duyệt/tài khoản Muse của nó; demo chỉ cần **Muse2API
-> đang chạy** là chat được.
+> tự lo phiên trình duyệt/tài khoản Muse của nó.
+>
+> **Từ bản 2026.12.10-6 — demo TỰ QUẢN Muse2API:** demo **tự tìm thư mục
+> Muse2API, tự chạy nó NGẦM và tự sinh API key** cho nó. Bạn **không phải
+> tự mở Muse2API, không phải lấy/dán key nữa**.
 
 ### Thiết lập Muse2API (làm 1 lần)
 
-1. **Chạy Muse2API** trên máy của bạn (mở app/bản portable của Muse2API).
-   Mặc định nó nghe ở địa chỉ `http://localhost:18610`.
-2. Mở **trang quản trị của Muse2API** và **import cookie tài khoản Muse**
-   của bạn vào đó (làm 1 lần — Muse2API dùng cookie này để chạy phiên Muse
-   của nó; demo không hề chạm vào cookie này).
-3. Trong trang quản trị Muse2API, lấy **API key** của nó (dạng `m2a_...`).
-4. Mở demo → popup **🤖 Chat Muse** → tab **🧰 Công cụ** → khối
-   **🔌 Kết nối Muse2API**: ô **Địa chỉ** để sẵn `http://localhost:18610`
-   (đổi nếu bạn chạy Muse2API ở cổng/địa chỉ khác), dán **API key m2a_...**
-   vào ô key → bấm **💾 Lưu cấu hình**.
-5. Bấm **🔍 Kiểm tra kết nối**: demo lần lượt gọi `GET /healthz` (không cần
-   key) và `GET /v1/models` (có key) của Muse2API và báo rõ 1 trong các
-   trạng thái: **đã kết nối** / **không gọi được** (Muse2API chưa chạy hoặc
-   sai địa chỉ) / **key bị từ chối** (HTTP 401 — key sai/đã đổi) / **chưa rõ**
-   (địa chỉ có phản hồi nhưng không giống Muse2API).
+1. **Đặt thư mục Muse2API đúng chỗ**: giải nén Muse2API vào thư mục con
+   **`muse2api/`** ngay trong thư mục demo (hoặc thư mục `muse2api/` ngang
+   cấp với thư mục demo). Demo tự tìm theo thứ tự đó; nếu bạn để ở chỗ khác,
+   mở popup Chat Muse → tab **🧰 Công cụ** → mục **⚙ Cài đặt nâng cao** →
+   điền ô **Thư mục Muse2API** rồi bấm Lưu.
+   - Bản **portable**: trong thư mục phải có `Muse2API_Studio.exe`.
+   - Bản **mã nguồn**: phải có `windows_standalone.py` và **đã chạy
+     `01_CAI_DAT.bat` 1 lần** trong thư mục đó (để có thư mục `.venv`) —
+     chưa chạy thì trạng thái sẽ báo "chưa cài đặt".
+2. **Mở demo** (`start.bat`) — demo **tự khởi động Muse2API chạy ngầm**
+   ngay khi server lên (nếu chưa có bản nào đang chạy) và **tự sinh API key**
+   truyền cho nó. Bạn không cần mở app Muse2API, không cần lấy key ở đâu
+   cả. Trong popup Chat Muse → tab **🧰 Công cụ**, dòng trạng thái sẽ báo
+   "✔ Muse2API đang chạy ngầm — đã kết nối, sẵn sàng chat". Có nút
+   **▶ Khởi động Muse2API** (khi nó đang dừng) và **↻ Khởi động lại** (chỉ
+   áp dụng cho bản do demo tự quản).
+3. **Việc tay duy nhất còn lại — đăng nhập Muse 1 lần**: bấm nút
+   **🌐 Mở trang quản trị Muse2API** (ở tab 🧰 Công cụ) và **đăng nhập /
+   import cookie tài khoản Muse** của bạn trong trang quản trị đó (làm
+   1 lần — Muse2API dùng nó để chạy phiên Muse của nó; demo không hề chạm
+   vào cookie này). Nếu chưa làm bước này, chat sẽ báo lỗi `noaccount` kèm
+   nút mở thẳng trang quản trị.
 
-Địa chỉ + key Muse2API được lưu trong `config.local.json` trên máy của bạn
-(giống API key đối tác): giao diện **không bao giờ hiện lại nguyên văn key**
-(chỉ hiện trạng thái đã lưu + vài ký tự che). Ô key để trống khi lưu = giữ
-nguyên key đã lưu.
+Lưu ý về vòng đời: Muse2API do demo spawn là **tiến trình chạy ngầm độc
+lập** — **đóng demo KHÔNG tắt Muse2API**, nó vẫn chạy tiếp cho lần mở demo
+sau (và demo mở lại sẽ nhận ra nó đang chạy, không spawn trùng). Muốn tắt
+hẳn Muse2API, tắt tiến trình của nó trong Task Manager như một app bình
+thường. Nhật ký khởi động của nó nằm ở `state/muse2api.log` trong thư mục
+demo.
+
+Nếu đang có **một bản Muse2API khác do bạn tự mở** với key khác, demo sẽ
+báo trạng thái **"key khác" (key-mismatch)** — hãy tắt bản bên ngoài đó đi
+để demo tự quản bản của nó, hoặc dán đúng key của bản đang chạy vào mục
+**⚙ Cài đặt nâng cao** (dán key thủ công sẽ tắt chế độ key tự quản của
+demo).
+
+Mục **⚙ Cài đặt nâng cao** (trong khối Muse2API ở tab 🧰 Công cụ, mặc định
+thu gọn) chỉ cần khi: đổi **địa chỉ/cổng** Muse2API, dùng **key thủ công**,
+hoặc chỉ định **thư mục Muse2API** ở chỗ khác. Nút **🔍 Kiểm tra kết nối**
+ở đó gọi lần lượt `GET /healthz` (không cần key) và `GET /v1/models` (có
+key) và báo rõ: **đã kết nối** / **không gọi được** / **key bị từ chối**
+(HTTP 401) / **chưa rõ**. Địa chỉ + key lưu trong `config.local.json` trên
+máy của bạn; giao diện **không bao giờ hiện lại nguyên văn key** (chỉ hiện
+trạng thái + vài ký tự che).
 
 ### Mở popup + trạng thái kết nối
 
@@ -149,9 +176,13 @@ nguyên key đã lưu.
   - **🔑 Từ khóa**: form **Đào sâu từ khóa** ở trên; bên dưới là **tất cả khối từ khóa trích được**
     (từ câu trả lời chat dạng phẳng + kết quả đào sâu theo nhóm) kèm chọn Luồng đích + nút Đẩy.
     Khi có khối từ khóa mới về mà bạn đang ở tab khác, tab này hiện **huy hiệu đỏ ghi số khối mới**.
-  - **🧰 Công cụ**: khối **🔌 Kết nối Muse2API** (địa chỉ + API key + Lưu +
-    Kiểm tra kết nối + dòng trạng thái), **Form trả lời mặc định**, quản lý
-    **Câu hỏi mẫu của bạn** (thêm/sửa/xóa) và nút **Xóa lịch sử chat**.
+  - **🧰 Công cụ**: khối **🔌 Muse2API** — dòng trạng thái tiến trình (demo
+    tự chạy ngầm + tự sinh key), nút **▶ Khởi động** / **↻ Khởi động lại**,
+    nút **🌐 Mở trang quản trị Muse2API** (nơi đăng nhập tài khoản Muse
+    1 lần), và mục thu gọn **⚙ Cài đặt nâng cao** (địa chỉ / API key thủ
+    công / thư mục Muse2API / nút Kiểm tra kết nối); **Form trả lời mặc
+    định**, quản lý **Câu hỏi mẫu của bạn** (thêm/sửa/xóa) và nút **Xóa lịch
+    sử chat**.
 
 ### Cơ chế — đọc kỹ để hiểu đúng
 
@@ -249,9 +280,9 @@ trong khung chat ghi rõ **lỗi gì + nên làm gì**:
 
 | Loại lỗi | Nghĩa | Bạn nên làm |
 |---|---|---|
-| `unreachable` | Không gọi được Muse2API (chưa chạy / sai địa chỉ / sai cổng) | Mở app Muse2API trên máy bạn; kiểm tra ô Địa chỉ ở tab 🧰 Công cụ (mặc định `http://localhost:18610`) |
-| `badkey` | Muse2API từ chối API key (HTTP 401) hoặc chưa cấu hình key | Lấy lại key dạng `m2a_...` trong trang quản trị Muse2API, dán vào tab 🧰 Công cụ, bấm Lưu |
-| `noaccount` | Muse2API chưa có tài khoản Muse khả dụng (nó báo "没有可用账号") | Mở trang quản trị Muse2API và **import cookie tài khoản Muse** trước |
+| `unreachable` | Không gọi được Muse2API (chưa chạy / sai địa chỉ / sai cổng) | Xem dòng trạng thái ở tab 🧰 Công cụ: chưa thấy thư mục Muse2API thì giải nén nó vào thư mục `muse2api/` cạnh demo; đang dừng thì bấm **▶ Khởi động Muse2API** |
+| `badkey` | Muse2API từ chối API key (HTTP 401) | Thường là đang có Muse2API chạy BÊN NGOÀI với key khác — tắt bản bên ngoài để demo tự quản; nếu bạn dùng key thủ công, kiểm tra lại key ở ⚙ Cài đặt nâng cao (tab 🧰 Công cụ) |
+| `noaccount` | Muse2API chưa có tài khoản Muse khả dụng (nó báo "没有可用账号") | Bấm nút **🌐 Mở trang quản trị Muse2API** (tab 🧰 Công cụ, hoặc link ngay trong bong bóng lỗi) và **đăng nhập / import cookie tài khoản Muse** 1 lần |
 | `timeout` | Quá 300 giây Muse2API chưa trả lời xong | Muse2API có thể đang bận — thử gửi lại sau; cần thì tăng `MUSE2API_TIMEOUT_MS` |
 | `unknown` | Lỗi khác — bong bóng lỗi hiện **nguyên thông điệp + mã HTTP** của Muse2API | Đọc nguyên thông điệp đó; kiểm tra Muse2API còn chạy khỏe không rồi gửi lại |
 
@@ -440,8 +471,9 @@ Format response thật của API **đã được kiểm chứng** bằng file re
 - **Đổi địa chỉ GitHub API (cho tự cập nhật):** biến môi trường `GITHUB_API_BASE`
   (mặc định `https://api.github.com`); timeout gọi GitHub: `GITHUB_TIMEOUT_MS` (mặc định 60000 ms).
 - **Timeout chat Muse2API:** biến môi trường `MUSE2API_TIMEOUT_MS` (mặc định 300000 ms = 300 giây)
-  — thời gian demo chờ tối đa cho mỗi prompt chat qua Muse2API. Địa chỉ + API key của Muse2API
-  thì nhập ngay trong popup Chat Muse (tab 🧰 Công cụ), không qua biến môi trường.
+  — thời gian demo chờ tối đa cho mỗi prompt chat qua Muse2API. Địa chỉ + API key + thư mục của
+  Muse2API thì đặt trong popup Chat Muse (tab 🧰 Công cụ → ⚙ Cài đặt nâng cao), không qua biến
+  môi trường; mặc định demo tự chạy Muse2API ngầm và tự sinh key nên không cần đặt gì.
 
 ## Cập nhật tự động qua GitHub
 
@@ -515,7 +547,9 @@ shopee-pipeline-demo/
   state/thread-<id luồng>.json       <- tiến độ của TỪNG luồng (tự sinh khi chạy, 1 file/luồng)
   state/last-api-raw-<id luồng>.json <- response gốc các lượt cào của từng luồng, mỗi từ khóa 1 mục (tự sinh, không chứa key/cookie)
   state/muse-bridge.json            <- hàng đợi job + lịch sử chat Muse + câu hỏi mẫu tự thêm + form trả lời mặc định (tự sinh khi dùng popup Chat Muse; giữ tên file cũ để không mất lịch sử)
-  config.local.json                  <- apiKey + mảng threads (cookie/maxProducts từng luồng) + cài đặt cập nhật GitHub (repo/token) + cấu hình Muse2API (địa chỉ + key m2a_) của BẠN (tự sinh khi bấm Lưu — KHÔNG có trong file zip, đừng chia sẻ)
+  state/muse2api.log                 <- nhật ký khởi động/vận hành của tiến trình Muse2API do demo tự spawn chạy ngầm (tự sinh, KHÔNG chứa key)
+  muse2api/                          <- (BẠN tự giải nén Muse2API vào đây — hoặc thư mục muse2api/ ngang cấp với thư mục demo) để demo tự chạy nó ngầm; KHÔNG có sẵn trong file zip demo
+  config.local.json                  <- apiKey + mảng threads (cookie/maxProducts từng luồng) + cài đặt cập nhật GitHub (repo/token) + cấu hình Muse2API (địa chỉ + key m2a_ do demo TỰ SINH/tự quản, hoặc key thủ công của bạn) (tự sinh khi chạy — KHÔNG có trong file zip, đừng chia sẻ)
   backup/                            <- bản sao lưu code cũ sau mỗi lần tự cập nhật (tự sinh, giữ tối đa 3 bản)
   HUONG-DAN.md                       <- file này
   start.bat                          <- nhấp đúp để chạy trên Windows

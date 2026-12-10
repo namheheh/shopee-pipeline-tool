@@ -374,23 +374,39 @@
     <div class="claude-scroll">
       <div class="keyinfo" id="claudeStatus" style="margin-top:0">Đang kiểm tra trạng thái Muse2API…</div>
       <div class="tpl-block">
-        <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">🔌 Kết nối Muse2API</div>
-        <div class="muted" style="margin-bottom:8px">Chat Bot gọi thẳng <b>Muse2API</b> chạy trên máy của bạn — từ bản này <b>KHÔNG cần extension, KHÔNG cần mở tab muse.ai</b> (Muse2API tự lo phiên tài khoản Muse của nó). Chuẩn bị 1 lần: <b>mở app Muse2API</b> → trong trang quản trị của nó, <b>import cookie tài khoản Muse</b> → lấy <b>API key dạng m2a_...</b> dán vào đây.</div>
-        <div class="muted" style="margin-bottom:4px">Địa chỉ Muse2API:</div>
-        <input id="m2aBase" placeholder="http://localhost:18610" autocomplete="off">
-        <div class="muted" style="margin:8px 0 4px">API key Muse2API (dạng m2a_...):</div>
-        <input id="m2aKey" type="password" placeholder="Dán key m2a_... — để trống = giữ key đã lưu" autocomplete="off">
-        <div class="muted" id="m2aKeyHint" style="margin-top:4px"></div>
+        <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">🔌 Muse2API — demo tự chạy ngầm</div>
+        <div class="m2a-state" id="m2aProcLine" style="margin-top:0">Đang kiểm tra Muse2API…</div>
         <div class="btns" style="margin-top:8px">
-          <button class="btn-resume btn-small" id="btnM2aSave" type="button">💾 Lưu cấu hình</button>
-          <button class="btn-run btn-small" id="btnM2aCheck" type="button">🔍 Kiểm tra kết nối</button>
+          <button class="btn-run btn-small" id="btnM2aEnsure" type="button">▶ Khởi động Muse2API</button>
+          <button class="btn-resume btn-small" id="btnM2aRestart" type="button">↻ Khởi động lại</button>
+          <button class="btn-reset btn-small" id="btnM2aAdmin" type="button">🌐 Mở trang quản trị Muse2API</button>
         </div>
-        <div class="m2a-state" id="m2aMsg"></div>
+        <div class="m2a-state" id="m2aProcMsg"></div>
+        <details id="m2aAdvanced" style="margin-top:10px">
+          <summary style="cursor:pointer; font-size:12.5px; color:#aeb8c4">⚙ Cài đặt nâng cao (địa chỉ / API key / thư mục Muse2API)</summary>
+          <div style="margin-top:8px">
+            <div class="muted" style="margin-bottom:8px">Bình thường <b>KHÔNG cần đụng vào mục này</b>: demo <b>tự chạy Muse2API ngầm</b> và <b>tự sinh API key</b> cho nó. Chỉ mở khi cần trỏ sang Muse2API ở địa chỉ khác, dùng key thủ công, hoặc chỉ định thư mục Muse2API đặt ở chỗ khác (mặc định demo tự tìm thư mục con <code>muse2api/</code> ngay trong thư mục demo, rồi tới thư mục <code>muse2api/</code> ngang cấp với thư mục demo).</div>
+            <div class="muted" style="margin-bottom:4px">Địa chỉ Muse2API:</div>
+            <input id="m2aBase" placeholder="http://localhost:18610" autocomplete="off">
+            <div class="muted" style="margin:8px 0 4px">API key Muse2API (để trống = demo tự quản key):</div>
+            <input id="m2aKey" type="password" placeholder="Để trống = demo tự sinh & tự quản key" autocomplete="off">
+            <div class="muted" id="m2aKeyHint" style="margin-top:4px"></div>
+            <div class="muted" style="margin:8px 0 4px">Thư mục Muse2API (để trống = tự tìm):</div>
+            <input id="m2aDir" placeholder="VD: D:\Tools\muse2api" autocomplete="off">
+            <div class="btns" style="margin-top:8px">
+              <button class="btn-resume btn-small" id="btnM2aSave" type="button">💾 Lưu cấu hình</button>
+              <button class="btn-run btn-small" id="btnM2aCheck" type="button">🔍 Kiểm tra kết nối</button>
+            </div>
+            <div class="m2a-state" id="m2aMsg"></div>
+          </div>
+        </details>
       </div>
       <p class="hint">Xin từ khoá theo ngành từ Muse rồi <b>đẩy thẳng sang ô từ khóa của luồng</b> để cào.
-        Cơ chế: demo gửi prompt tới <b>Muse2API</b> (server chạy trên máy bạn, mặc định
-        <code>http://localhost:18610</code>) và nhận câu trả lời về — Muse2API tự xử lý phiên
-        trình duyệt/tài khoản Muse của nó. Demo chỉ cần <b>Muse2API đang chạy</b> là chat được.</p>
+        Cơ chế: demo <b>tự chạy Muse2API ngầm</b> trên máy bạn (tự sinh API key, bạn không cần
+        mở app hay dán key) rồi gửi prompt tới đó và nhận câu trả lời về — Muse2API tự xử lý
+        phiên trình duyệt/tài khoản Muse của nó. Việc tay duy nhất còn lại: <b>đăng nhập tài
+        khoản Muse 1 lần</b> trong trang quản trị Muse2API (nút 🌐 ở trên). Demo đóng lại thì
+        Muse2API vẫn chạy ngầm tiếp.</p>
       <div class="tpl-block">
         <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-bottom:6px">
           <input type="checkbox" id="replyFormEnabled" style="width:auto; margin:0"> Form trả lời mặc định — đang <span id="replyFormState">tắt</span>
@@ -1417,18 +1433,21 @@ function updateKwBadge(hist) {
 }
 
 // ------------------ Trạng thái kết nối Muse2API ------------------
-// Server demo gọi thẳng Muse2API (không còn extension). Trạng thái lấy
-// từ /api/muse-bridge/status: apiState ∈ ok | unreachable | badkey |
-// noaccount | unknown | unset — mỗi trạng thái có câu chữ + hướng dẫn
-// riêng, hiện ở tab 🧰 Công cụ, dòng cảnh báo ở tab 💬 Chat và chấm trạng
-// thái trên nút nổi (ok = xanh lá; lỗi hẳn = đỏ; chưa rõ = xám).
+// Server demo gọi thẳng Muse2API (không còn extension) và TỰ QUẢN tiến
+// trình của nó (tự spawn chạy ngầm + tự sinh key). Trạng thái lấy từ
+// /api/muse-bridge/status: apiState ∈ ok | starting | unreachable |
+// badkey | noaccount | unknown | unset + muse2apiProc.procState — mỗi
+// trạng thái có câu chữ + hướng dẫn riêng, hiện ở tab 🧰 Công cụ, dòng
+// cảnh báo ở tab 💬 Chat và chấm trạng thái trên nút nổi (ok = xanh lá;
+// lỗi hẳn = đỏ; chưa rõ/đang khởi động = xám).
 var M2A_STATE_TEXT = {
   ok: { cls: 'ok', txt: '✔ Đã kết nối Muse2API — sẵn sàng chat.' },
-  unset: { cls: 'no', txt: '✘ Chưa cấu hình Muse2API — nhập địa chỉ + API key m2a_... ở khối 🔌 Kết nối Muse2API bên dưới rồi bấm Lưu.' },
-  unreachable: { cls: 'no', txt: '✘ Không gọi được Muse2API — hãy mở app Muse2API trên máy bạn trước.' },
-  badkey: { cls: 'no', txt: '✘ API key bị Muse2API từ chối — kiểm tra lại key m2a_... trong trang quản trị Muse2API.' },
-  noaccount: { cls: 'no', txt: '✘ Muse2API chưa có tài khoản Muse khả dụng — mở trang quản trị Muse2API và import cookie tài khoản Muse trước.' },
-  unknown: { cls: 'muted', txt: 'Chưa rõ trạng thái Muse2API — bấm "🔍 Kiểm tra kết nối" ở tab 🧰 Công cụ để biết chắc.' }
+  starting: { cls: 'muted', txt: '⏳ Muse2API đang khởi động — chờ ít giây rồi thử lại.' },
+  unset: { cls: 'no', txt: '✘ Chưa có API key Muse2API — demo sẽ tự sinh key; chờ ít giây rồi kiểm tra lại ở tab 🧰 Công cụ.' },
+  unreachable: { cls: 'no', txt: '✘ Không gọi được Muse2API — demo tự chạy nó ngầm khi thấy thư mục muse2api/ cạnh demo; xem trạng thái ở tab 🧰 Công cụ.' },
+  badkey: { cls: 'no', txt: '✘ API key bị Muse2API từ chối — có thể đang có Muse2API chạy bên ngoài với key khác; xem tab 🧰 Công cụ.' },
+  noaccount: { cls: 'no', txt: '✘ Muse2API chưa có tài khoản Muse khả dụng — bấm nút 🌐 "Mở trang quản trị Muse2API" ở tab 🧰 Công cụ và đăng nhập / import cookie tài khoản Muse 1 lần.' },
+  unknown: { cls: 'muted', txt: 'Chưa rõ trạng thái Muse2API — xem dòng trạng thái Muse2API ở tab 🧰 Công cụ.' }
 };
 function m2aStateInfo(st) {
   return M2A_STATE_TEXT[(st && st.apiState) || 'unset'] || M2A_STATE_TEXT.unknown;
@@ -1442,20 +1461,73 @@ function renderChatFab(st) {
   if (badge) { badge.textContent = n; badge.className = 'fab-badge' + (n > 0 ? ' show' : ''); }
 }
 
+// ------------------ Trạng thái TIẾN TRÌNH Muse2API (tự chạy ngầm) ------------------
+// muse2apiProc.procState do server suy ra: demo có tự spawn được không,
+// tiến trình đang do demo quản hay chạy bên ngoài, thư mục đã thấy chưa…
+var M2A_PROC_TEXT = {
+  'running-managed': { cls: 'ok', txt: '✔ Muse2API đang chạy ngầm (demo tự quản) — đã kết nối, sẵn sàng chat.' },
+  'running-external': { cls: 'ok', txt: '✔ Muse2API đang chạy (bản mở bên ngoài) — đã kết nối, sẵn sàng chat.' },
+  'starting': { cls: 'muted', txt: '⏳ Đang khởi động Muse2API…' },
+  'stopped': { cls: 'no', txt: '✖ Muse2API chưa chạy — bấm "▶ Khởi động Muse2API" để demo tự chạy ngầm cho bạn.' },
+  'notinstalled': { cls: 'no', txt: '⚠ Muse2API chưa cài đặt — mở thư mục của nó chạy 01_CAI_DAT.bat 1 lần.' },
+  'notfound': { cls: 'no', txt: '✖ Chưa thấy thư mục Muse2API — giải nén Muse2API vào thư mục muse2api/ cạnh demo.' },
+  'key-mismatch': { cls: 'no', txt: '⚠ Đang có Muse2API chạy bên ngoài với key khác — tắt nó đi để demo tự quản.' },
+  'unsupported': { cls: 'muted', txt: '⚠ Máy này không phải Windows — demo không tự chạy Muse2API được; hãy tự mở Muse2API như trước.' }
+};
+var m2aAutoEnsured = false; // tự bấm ensure tối đa 1 lần mỗi lần mở trang (khi procState=stopped)
+function renderM2aProc(st) {
+  var line = $('m2aProcLine');
+  if (!line) return;
+  var pr = (st && st.muse2apiProc) || null;
+  if (!pr) { line.innerHTML = '<span class="muted">Đang kiểm tra Muse2API…</span>'; return; }
+  // procState=running-managed/running-external nhưng API báo noaccount thì
+  // tiến trình vẫn đang chạy tốt — chỉ thiếu tài khoản Muse bên trong nó.
+  var info = M2A_PROC_TEXT[pr.procState] || M2A_PROC_TEXT.stopped;
+  var html = '<span class="' + info.cls + '">' + esc(info.txt) + '</span>';
+  if (pr.procState === 'running-managed' && pr.pid) {
+    html += '<div class="muted" style="margin-top:2px">PID: ' + esc(String(pr.pid)) + ' · Thư mục: ' + esc(pr.dir || '') + '</div>';
+  } else if (pr.dir && (pr.procState === 'notinstalled' || pr.procState === 'stopped' || pr.procState === 'running-external')) {
+    html += '<div class="muted" style="margin-top:2px">Thư mục Muse2API: ' + esc(pr.dir) + '</div>';
+  }
+  if (pr.spawnError) {
+    html += '<div class="no" style="margin-top:2px">Lỗi khởi động gần nhất: ' + esc(pr.spawnError) + ' (chi tiết trong file state/muse2api.log của demo).</div>';
+  }
+  line.innerHTML = html;
+  var bE = $('btnM2aEnsure');
+  if (bE) bE.disabled = (pr.procState === 'running-managed' || pr.procState === 'running-external' || pr.procState === 'starting' || pr.procState === 'notfound' || pr.procState === 'notinstalled' || pr.procState === 'unsupported' || pr.procState === 'key-mismatch');
+  var bR = $('btnM2aRestart');
+  if (bR) bR.disabled = !pr.canRestart;
+  // Tự khởi động 1 lần khi trang vừa mở mà Muse2API đang dừng (server
+  // demo cũng đã tự ensure lúc khởi động — đây là lớp dự phòng khi tiến
+  // trình chết sau đó). Chỉ 1 lần/phiên trang để tránh vòng spawn lặp.
+  if (!m2aAutoEnsured && pr.procState === 'stopped') {
+    m2aAutoEnsured = true;
+    post('/api/muse2api/ensure', {}).then(function () { refreshBridge(); }).catch(function () {});
+  }
+}
+
 // ------------------ Cấu hình Muse2API: nạp / lưu / kiểm tra ------------------
 function renderMuse2apiCfg(cfg) {
   if (!cfg) return;
   var b = $('m2aBase');
   if (b && document.activeElement !== b) b.value = cfg.muse2apiBase || 'http://localhost:18610';
+  var dEl = $('m2aDir');
+  if (dEl && document.activeElement !== dEl) dEl.value = cfg.muse2apiDir || '';
   var hint = $('m2aKeyHint');
-  if (hint) hint.textContent = cfg.hasMuse2apiKey
-    ? ('Đã lưu key: ' + (cfg.muse2apiKeyHint || '') + ' — để trống ô key là giữ nguyên key đã lưu.')
-    : 'Chưa lưu key Muse2API nào trên máy này.';
+  if (hint) {
+    hint.textContent = cfg.muse2apiKeyManaged
+      ? ('Key hiện tại (' + (cfg.muse2apiKeyHint || '') + ') do DEMO TỰ SINH & TỰ QUẢN — bạn không cần đụng vào. Dán key khác vào ô trên là chuyển sang key thủ công.')
+      : (cfg.hasMuse2apiKey
+        ? ('Đang dùng key THỦ CÔNG: ' + (cfg.muse2apiKeyHint || '') + ' — để trống ô key là giữ nguyên key này.')
+        : 'Chưa có key — demo sẽ tự sinh key khi cần.');
+  }
   var k = $('m2aKey');
   if (k && document.activeElement !== k && !k.value) {
-    k.placeholder = cfg.hasMuse2apiKey
-      ? 'Đã lưu (' + (cfg.muse2apiKeyHint || '') + ') — dán key mới để thay'
-      : 'Dán key m2a_... lấy trong trang quản trị Muse2API';
+    k.placeholder = cfg.muse2apiKeyManaged
+      ? 'Demo đang tự quản key — để trống là được'
+      : (cfg.hasMuse2apiKey
+        ? 'Đã lưu (' + (cfg.muse2apiKeyHint || '') + ') — dán key mới để thay'
+        : 'Để trống = demo tự sinh & tự quản key');
   }
 }
 function reloadMuse2apiCfg() {
@@ -1463,8 +1535,36 @@ function reloadMuse2apiCfg() {
     renderMuse2apiCfg(cfg);
   }).catch(function () {});
 }
+$('btnM2aEnsure').onclick = function () {
+  $('m2aProcMsg').innerHTML = '<span class="muted">Đang khởi động Muse2API…</span>';
+  post('/api/muse2api/ensure', {}).then(function (r) {
+    if (r && r.ok) {
+      $('m2aProcMsg').innerHTML = '<span class="ok">✔ ' + esc(r.message || 'Đã khởi động Muse2API — chờ ít giây để nó mở cổng.') + '</span>';
+    } else {
+      $('m2aProcMsg').innerHTML = '<span class="no">✘ ' + esc((r && r.message) || 'Không khởi động được Muse2API') + '</span>';
+    }
+    claudeSig = '';
+    refreshBridge();
+  }).catch(function (e) { $('m2aProcMsg').innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'; });
+};
+$('btnM2aRestart').onclick = function () {
+  $('m2aProcMsg').innerHTML = '<span class="muted">Đang khởi động lại Muse2API…</span>';
+  post('/api/muse2api/restart', {}).then(function (r) {
+    if (r && r.ok) {
+      $('m2aProcMsg').innerHTML = '<span class="ok">✔ Đã khởi động lại Muse2API — chờ ít giây để nó mở cổng.</span>';
+    } else {
+      $('m2aProcMsg').innerHTML = '<span class="no">✘ ' + esc((r && r.message) || 'Không khởi động lại được Muse2API') + '</span>';
+    }
+    claudeSig = '';
+    refreshBridge();
+  }).catch(function (e) { $('m2aProcMsg').innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'; });
+};
+$('btnM2aAdmin').onclick = function () {
+  var base = (lastBridgeStatus && lastBridgeStatus.base) || 'http://localhost:18610';
+  window.open(base + '/admin', '_blank');
+};
 $('btnM2aSave').onclick = function () {
-  var body = { base: $('m2aBase').value.trim(), key: $('m2aKey').value.trim() };
+  var body = { base: $('m2aBase').value.trim(), key: $('m2aKey').value.trim(), dir: $('m2aDir').value.trim() };
   $('m2aMsg').innerHTML = '<span class="muted">Đang lưu…</span>';
   post('/api/muse2api/config', body).then(function (r) {
     if (r && !r.ok) { $('m2aMsg').innerHTML = '<span class="no">✘ ' + esc(r.error || 'Không lưu được cấu hình Muse2API') + '</span>'; return; }
@@ -1493,7 +1593,7 @@ function claudeEnqueue(prompt) {
     if (r && r.apiState && r.apiState !== 'ok') {
       // Job VẪN được xếp hàng đợi (không nuốt lặng lẽ) nhưng phải cảnh báo
       // rõ: chưa kết nối được Muse2API thì job sẽ CHỜ tới khi kết nối xong.
-      alert('Đã xếp prompt vào hàng đợi, NHƯNG chưa kết nối được Muse2API — job sẽ CHỜ ở đó cho tới khi Muse2API chạy và API key đúng.\n\nHãy mở app Muse2API trên máy bạn, rồi vào tab 🧰 Công cụ của popup này để kiểm tra kết nối.');
+      alert('Đã xếp prompt vào hàng đợi, NHƯNG chưa kết nối được Muse2API — job sẽ CHỜ ở đó cho tới khi kết nối xong.\n\nDemo tự chạy Muse2API ngầm khi thấy thư mục muse2api/ cạnh demo — xem dòng trạng thái ở tab 🧰 Công cụ của popup này.');
     }
     claudeSig = '';
     refreshBridge();
@@ -1516,6 +1616,7 @@ function renderBridge(st) {
     stateHtml += '<div class="muted" style="margin-top:2px">' + esc(st.apiMessage) + '</div>';
   }
   $('claudeStatus').innerHTML = stateHtml;
+  renderM2aProc(st);
   // Dòng trạng thái ở tab 💬 Chat: chỉ hiện khi CHƯA kết nối được — nhắc rõ
   // job gửi lúc này vẫn xếp hàng đợi và sẽ chạy khi kết nối xong.
   var apiLine = $('claudeApiLine');
@@ -1575,8 +1676,13 @@ function renderClaudeChat(st, hist) {
       kwNote = '<div class="muted" style="margin-top:6px">🔑 Đã trích được <b>' + kws.length +
         ' từ khóa</b> từ câu trả lời này — xem ở tab <b>🔑 Từ khóa</b> để đẩy sang luồng.</div>';
     }
+    var adminNote = '';
+    if (h.ok === false && h.errorType === 'noaccount') {
+      adminNote = '<div style="margin-top:6px"><a href="' + esc((st.base || 'http://localhost:18610') + '/admin') +
+        '" target="_blank" rel="noopener" class="mini-link" style="font-size:12.5px">🌐 Mở trang quản trị Muse2API để đăng nhập / import cookie tài khoản Muse</a></div>';
+    }
     return '<div class="msg ai' + (h.ok === false ? ' err' : '') + '"><span class="who">Muse · ' + esc(t) + '</span>' +
-      esc(h.text) + kwNote + '</div>';
+      esc(h.text) + kwNote + adminNote + '</div>';
   }).join('');
   var sc = $('claudeScroll');
   if (sc && currentSubTab === 'chat') sc.scrollTop = sc.scrollHeight;
@@ -1673,7 +1779,7 @@ $('btnDeepdive').onclick = function () {
   post('/api/muse-bridge/enqueue', { type: 'deepdive', seed: seed, count: n }).then(function (r) {
     if (r && !r.ok) { $('ddMsg').innerHTML = '<span class="no">✘ ' + esc(r.error || 'Không xếp job đào sâu được') + '</span>'; return; }
     if (r && r.apiState && r.apiState !== 'ok') {
-      $('ddMsg').innerHTML = '<span class="no">⚠ Đã xếp job đào sâu "' + esc(seed) + '" vào hàng đợi, NHƯNG chưa kết nối được Muse2API — job sẽ CHỜ tới khi Muse2API chạy và key đúng (kiểm tra ở tab 🧰 Công cụ).</span>';
+      $('ddMsg').innerHTML = '<span class="no">⚠ Đã xếp job đào sâu "' + esc(seed) + '" vào hàng đợi, NHƯNG chưa kết nối được Muse2API — job sẽ CHỜ tới khi kết nối xong (demo tự chạy Muse2API ngầm; xem trạng thái ở tab 🧰 Công cụ).</span>';
       claudeSig = '';
       refreshBridge();
       return;
