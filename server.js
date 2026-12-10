@@ -2094,11 +2094,23 @@ async function muse2apiRestartManaged() {
 // Kèm installState (none|downloading|extracting|done|failed),
 // downloadPct (0..100 hoặc null), downloadMB { got, total } (MB, total =
 // null khi chưa biết), downloadBytes { got, total } và installError.
+//
+// NGUỒN SỰ THẬT DUY NHẤT (sửa bản 2026.12.10-8): procState là trạng thái
+// TỔNG HỢP cuối cùng, suy theo thứ tự ưu tiên tường minh và CHỈ nhìn
+// vào installState cho các pha cài đặt — KHÔNG còn phụ thuộc cờ
+// m2aInstall.active phải khớp với state như trước (active chỉ còn là
+// khoá chống chạy 2 lượt cài). Trước đây, bất kỳ độ lệch nào giữa 2 cờ
+// (state='downloading' nhưng active=false) cũng làm procState tụt về
+// 'notfound' GIỮA lúc đang tải, khiến giao diện hiện 2 dòng mâu thuẫn
+// nhau ("đang tải" cạnh "chưa thấy thư mục — hãy giải nén thủ công").
+// Ưu tiên: installing (downloading > extracting) > failed > notfound >
+// notinstalled > unsupported > running > starting > key-mismatch >
+// stopped.
 function muse2apiProcStatus() {
   var d = findMuse2api();
   var st;
-  if (m2aInstall.active && m2aInstall.state === 'downloading') st = 'downloading';
-  else if (m2aInstall.active && m2aInstall.state === 'extracting') st = 'extracting';
+  if (m2aInstall.state === 'downloading') st = 'downloading';
+  else if (m2aInstall.state === 'extracting') st = 'extracting';
   else if (!d.found && m2aInstall.state === 'failed') st = m2aInstall.failKind || 'download-failed';
   else if (!d.found) st = 'notfound';
   else if (d.kind === 'notinstalled') st = 'notinstalled';
@@ -2401,15 +2413,27 @@ function bridgePublicStatus() {
     else if (j.status === 'running') running++;
   });
   var st = currentApiState();
+  var proc = muse2apiProcStatus();
+  // Đang TỰ CÀI Muse2API thì MỌI vị trí hiển thị phải cùng một kết
+  // luận "đang cài" (sửa bản 2026.12.10-8): ghi đè apiMessage (vốn là
+  // thông điệp thăm dò kiểu "Không gọi được Muse2API…") bằng thông
+  // điệp đang-cài, để dòng trạng thái ở tab Chat không mâu thuẫn với
+  // dòng tiến độ ở tab Công cụ.
+  var apiMsg;
+  if (st === 'unset') {
+    apiMsg = 'Chưa có API key Muse2API — demo sẽ tự sinh key khi khởi động xong; chờ ít giây rồi kiểm tra lại.';
+  } else if (proc.procState === 'downloading' || proc.procState === 'extracting') {
+    apiMsg = 'Demo đang tự tải & cài Muse2API — xem tiến độ ở tab 🧰 Công cụ của popup chat. Cài xong là Muse2API tự chạy và chat dùng được ngay.';
+  } else {
+    apiMsg = apiProbe.message || '';
+  }
   return {
     ok: true,
     apiConfigured: !!String(localConfig.muse2apiKey || '').trim(),
     apiState: st,
-    apiMessage: st === 'unset'
-      ? 'Chưa có API key Muse2API — demo sẽ tự sinh key khi khởi động xong; chờ ít giây rồi kiểm tra lại.'
-      : (apiProbe.message || ''),
+    apiMessage: apiMsg,
     base: normalizeMuse2apiBase(localConfig.muse2apiBase),
-    muse2apiProc: muse2apiProcStatus(),
+    muse2apiProc: proc,
     queueLength: queued,
     runningCount: running,
     jobs: bridge.jobs.slice(-10).map(function (j) {

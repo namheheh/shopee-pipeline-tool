@@ -1506,26 +1506,70 @@ var M2A_PROC_TEXT = {
   'starting': { cls: 'muted', txt: '⏳ Đang khởi động Muse2API…' },
   'stopped': { cls: 'no', txt: '✖ Muse2API chưa chạy — bấm "▶ Khởi động Muse2API" để demo tự chạy ngầm cho bạn.' },
   'notinstalled': { cls: 'no', txt: '⚠ Muse2API chưa cài đặt — mở thư mục của nó chạy 01_CAI_DAT.bat 1 lần.' },
-  'notfound': { cls: 'muted', txt: '⏳ Chưa có Muse2API trên máy này — demo đang tự tải & cài đặt cho bạn, không cần làm gì thêm…' },
+  'notfound': { cls: 'no', txt: '✖ Chưa thấy thư mục Muse2API — giải nén Muse2API vào thư mục con "muse2api" ngay trong thư mục demo (hoặc trỏ đường dẫn ở ⚙ Cài đặt nâng cao).' },
   'key-mismatch': { cls: 'no', txt: '⚠ Đang có Muse2API chạy bên ngoài với key khác — tắt nó đi để demo tự quản.' },
   'unsupported': { cls: 'muted', txt: '⚠ Máy này không phải Windows — demo không tự chạy Muse2API được; hãy tự mở Muse2API như trước.' }
 };
 var m2aAutoEnsured = false; // tự bấm ensure tối đa 1 lần mỗi lần mở trang (khi procState=stopped/notfound)
+// --- Đối chiếu thông điệp bấm-nút (m2aProcMsg) với trạng thái SỐNG ---
+// (sửa bản 2026.12.10-8): khối Công cụ từng hiện 2 dòng MÂU THUẪN nhau
+// vì m2aProcLine được render liên tục từ /status còn m2aProcMsg chỉ
+// được ghi lúc bấm nút rồi nằm im vô thời hạn — thông điệp của một
+// thời điểm/trạng thái cũ đứng cạnh kết luận sống của hiện tại. Nay:
+// mọi lần ghi m2aProcMsg đều đóng dấu "pha" của procState lúc ghi;
+// renderM2aProc thấy pha hiện tại khác pha đã đóng dấu thì XOÁ thông
+// điệp cũ. Riêng lúc đang tải/giải nén thì xoá luôn — dòng tiến độ là
+// dòng trạng thái chính DUY NHẤT của khối.
+var m2aLastProcState = '';
+var m2aMsgPhase = null;
+function m2aPhaseOf(ps) {
+  if (ps === 'downloading' || ps === 'extracting') return 'installing';
+  if (ps === 'download-failed' || ps === 'install-failed') return 'failed';
+  if (ps === 'running-managed' || ps === 'running-external') return 'running';
+  return 'other';
+}
+function setM2aProcMsg(html) {
+  var el = $('m2aProcMsg');
+  if (!el) return;
+  el.innerHTML = html;
+  m2aMsgPhase = html ? m2aPhaseOf(m2aLastProcState) : null;
+}
+function clearM2aProcMsg() {
+  var el = $('m2aProcMsg');
+  if (el && el.innerHTML) el.innerHTML = '';
+  m2aMsgPhase = null;
+}
 function renderM2aProc(st) {
   var line = $('m2aProcLine');
   if (!line) return;
   var pr = (st && st.muse2apiProc) || null;
   if (!pr) { line.innerHTML = '<span class="muted">Đang kiểm tra Muse2API…</span>'; return; }
+  m2aLastProcState = pr.procState || '';
+  // Đối chiếu m2aProcMsg (xem ghi chú ở setM2aProcMsg): đang tải/giải
+  // nén -> xoá thông điệp bấm-nút, chỉ còn dòng tiến độ; pha đổi khác
+  // pha lúc ghi thông điệp -> thông điệp đó đã cũ, xoá đi. Nhờ vậy
+  // khối Công cụ chỉ còn ĐÚNG 1 kết luận tại mỗi thời điểm.
+  if (pr.procState === 'downloading' || pr.procState === 'extracting') {
+    clearM2aProcMsg();
+  } else if (m2aMsgPhase !== null && m2aMsgPhase !== m2aPhaseOf(pr.procState)) {
+    clearM2aProcMsg();
+  }
   // Các trạng thái TỰ CÀI ĐẶT (bản 2026.12.10-7) có câu chữ động (kèm %
   // tiến độ / nguyên nhân lỗi) nên dựng riêng, không qua bảng tĩnh.
   var info;
   if (pr.procState === 'downloading') {
     var mb = pr.downloadMB || {};
-    var mbTxt = (mb.got !== undefined && mb.got !== null)
-      ? ' (' + mb.got + (mb.total ? '/' + mb.total : '') + ' MB)'
-      : '';
-    var pctTxt = (pr.downloadPct === null || pr.downloadPct === undefined) ? '' : ' ' + pr.downloadPct + '%';
-    info = { cls: 'muted', txt: '⬇ Đang tự tải Muse2API…' + pctTxt + mbTxt };
+    if (pr.downloadPct === null || pr.downloadPct === undefined) {
+      // Chưa có Content-Length (những giây đầu / máy chủ tải chưa báo
+      // dung lượng) -> chưa bịa được %: báo đang kết nối, KHÔNG hiện
+      // con số MB lẻ loi gây hiểu nhầm là tiến độ.
+      info = { cls: 'muted', txt: '⬇ Đang tự tải Muse2API… (đang kết nối…)' };
+    } else {
+      var mbTxt = (mb.got !== undefined && mb.got !== null)
+        ? ' (' + mb.got + (mb.total ? '/' + mb.total : '') + ' MB)'
+        : '';
+      info = { cls: 'muted', txt: '⬇ Đang tự tải Muse2API… ' + pr.downloadPct + '%' + mbTxt };
+    }
   } else if (pr.procState === 'extracting') {
     info = { cls: 'muted', txt: '📦 Đang giải nén Muse2API…' };
   } else if (pr.procState === 'download-failed') {
@@ -1606,40 +1650,40 @@ function reloadMuse2apiCfg() {
   }).catch(function () {});
 }
 $('btnM2aEnsure').onclick = function () {
-  $('m2aProcMsg').innerHTML = '<span class="muted">Đang khởi động Muse2API…</span>';
+  setM2aProcMsg('<span class="muted">Đang khởi động Muse2API…</span>');
   post('/api/muse2api/ensure', {}).then(function (r) {
     if (r && r.ok) {
-      $('m2aProcMsg').innerHTML = '<span class="ok">✔ ' + esc(r.message || 'Đã khởi động Muse2API — chờ ít giây để nó mở cổng.') + '</span>';
+      setM2aProcMsg('<span class="ok">✔ ' + esc(r.message || 'Đã khởi động Muse2API — chờ ít giây để nó mở cổng.') + '</span>');
     } else {
-      $('m2aProcMsg').innerHTML = '<span class="no">✘ ' + esc((r && r.message) || 'Không khởi động được Muse2API') + '</span>';
+      setM2aProcMsg('<span class="no">✘ ' + esc((r && r.message) || 'Không khởi động được Muse2API') + '</span>');
     }
     claudeSig = '';
     refreshBridge();
-  }).catch(function (e) { $('m2aProcMsg').innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'; });
+  }).catch(function (e) { setM2aProcMsg('<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'); });
 };
 $('btnM2aInstall').onclick = function () {
-  $('m2aProcMsg').innerHTML = '<span class="muted">Đang tải lại Muse2API…</span>';
+  setM2aProcMsg('<span class="muted">Đang tải lại Muse2API…</span>');
   post('/api/muse2api/install', {}).then(function (r) {
     if (r && r.ok) {
-      $('m2aProcMsg').innerHTML = '<span class="ok">✔ ' + esc(r.message || 'Đang tự tải & cài Muse2API — theo dõi dòng trạng thái ở trên.') + '</span>';
+      setM2aProcMsg('<span class="ok">✔ ' + esc(r.message || 'Đang tự tải & cài Muse2API — theo dõi dòng trạng thái ở trên.') + '</span>');
     } else {
-      $('m2aProcMsg').innerHTML = '<span class="no">✘ ' + esc((r && r.message) || 'Không tải lại được Muse2API') + '</span>';
+      setM2aProcMsg('<span class="no">✘ ' + esc((r && r.message) || 'Không tải lại được Muse2API') + '</span>');
     }
     claudeSig = '';
     refreshBridge();
-  }).catch(function (e) { $('m2aProcMsg').innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'; });
+  }).catch(function (e) { setM2aProcMsg('<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'); });
 };
 $('btnM2aRestart').onclick = function () {
-  $('m2aProcMsg').innerHTML = '<span class="muted">Đang khởi động lại Muse2API…</span>';
+  setM2aProcMsg('<span class="muted">Đang khởi động lại Muse2API…</span>');
   post('/api/muse2api/restart', {}).then(function (r) {
     if (r && r.ok) {
-      $('m2aProcMsg').innerHTML = '<span class="ok">✔ Đã khởi động lại Muse2API — chờ ít giây để nó mở cổng.</span>';
+      setM2aProcMsg('<span class="ok">✔ Đã khởi động lại Muse2API — chờ ít giây để nó mở cổng.</span>');
     } else {
-      $('m2aProcMsg').innerHTML = '<span class="no">✘ ' + esc((r && r.message) || 'Không khởi động lại được Muse2API') + '</span>';
+      setM2aProcMsg('<span class="no">✘ ' + esc((r && r.message) || 'Không khởi động lại được Muse2API') + '</span>');
     }
     claudeSig = '';
     refreshBridge();
-  }).catch(function (e) { $('m2aProcMsg').innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'; });
+  }).catch(function (e) { setM2aProcMsg('<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'); });
 };
 $('btnM2aAdmin').onclick = function () {
   var base = (lastBridgeStatus && lastBridgeStatus.base) || 'http://localhost:18610';
@@ -1692,6 +1736,14 @@ function claudeJobStatus(st, jobId) {
 function renderBridge(st) {
   lastBridgeStatus = st;
   var info = m2aStateInfo(st);
+  // Đang TỰ CÀI Muse2API (procState downloading/extracting) thì dòng
+  // trạng thái ở tab Chat cũng phải kết luận "đang cài" — không để câu
+  // chữ unreachable của thăm dò API đứng cạnh dòng tiến độ ở tab Công
+  // cụ thành 2 kết luận khác nhau (sửa bản 2026.12.10-8).
+  var prcSt = (st && st.muse2apiProc) || null;
+  if (prcSt && (prcSt.procState === 'downloading' || prcSt.procState === 'extracting')) {
+    info = { cls: 'muted', txt: '⏳ Muse2API đang được demo tự tải & cài đặt — xem tiến độ ở tab 🧰 Công cụ.' };
+  }
   var stateHtml = '<span class="' + info.cls + '">' + esc(info.txt) + '</span>' +
     (st.base ? '<div class="muted" style="margin-top:2px">Địa chỉ: ' + esc(st.base) + '</div>' : '');
   if (st.apiMessage && st.apiState !== 'ok' && st.apiState !== 'unset') {
