@@ -20,6 +20,7 @@ var path = require('path');
 var zlib = require('zlib');
 var crypto = require('crypto');
 var childProcess = require('child_process');
+var Readable = require('stream').Readable;
 var XLSX = require('./xlsx-mini.js');
 
 var PORT = 4893;
@@ -99,9 +100,19 @@ var PARTNER_PROBE_TIMEOUT_MS = Number(process.env.PARTNER_PROBE_TIMEOUT_MS) || 1
 // chiếu config.py của nó). Người dùng không phải tự mở Muse2API, không
 // phải lấy/dán key nữa; key thủ công (nếu người dùng tự đặt ở Cài đặt nâng
 // cao) vẫn được tôn trọng và TẮT chế độ key tự quản.
+// Từ bản 2026.12.10-7: máy CHƯA có Muse2API thì demo TỰ TẢI bản portable
+// chính thức từ GitHub Releases của dự án Muse2API (URL gắn cứng bên
+// dưới — đúng bản v1.6.8 mà README của nó chỉ định) và TỰ CÀI vào thư mục
+// con "muse2api/" trong thư mục demo, rồi tự chạy ngầm như bản -6. Người
+// dùng không phải tự tải/giải nén/đặt thư mục nữa. Biến môi trường
+// MUSE2API_DOWNLOAD_URL ghi đè URL tải (chỉ để test bằng mock server).
 var MUSE2API_DEFAULT_BASE = 'http://localhost:18610';
 var MUSE2API_TIMEOUT_MS = Number(process.env.MUSE2API_TIMEOUT_MS) || 300000; // chat qua Muse2API có thể chậm (timeout phía nó mặc định 600s)
 var MUSE2API_PROBE_TIMEOUT_MS = 8000; // timeout cho nút Kiểm tra kết nối Muse2API
+var MUSE2API_DOWNLOAD_URL = String(process.env.MUSE2API_DOWNLOAD_URL || 'https://github.com/bitgacon/muse2api/releases/download/v1.6.8/Muse2API_VI_Portable_1.6.8.zip').trim();
+var MUSE2API_DOWNLOAD_DIR = path.join(STATE_DIR, 'downloads'); // nơi tải dở (state/downloads/) — dọn sạch mỗi lần server khởi động
+var MUSE2API_TARGET_DIR = path.join(ROOT, 'muse2api'); // thư mục cài đặt đích = vị trí tìm kiếm số 1 của findMuse2api()
+var MUSE2API_DOWNLOAD_STALL_MS = 90000; // tải mà 90 giây không có thêm byte nào -> coi như mạng treo, hủy lượt tải
 
 // Chuẩn hoá địa chỉ Muse2API người dùng nhập: bỏ "/" cuối, bắt buộc có
 // http:// hoặc https:// — sai dạng thì quay về mặc định.
@@ -1681,6 +1692,227 @@ function findMuse2api() {
   return { found: false, kind: 'none', dir: '', exe: '', python: '' };
 }
 
+// ------------------- TỰ TẢI & CÀI MUSE2API (bản 2026.12.10-7) -------------------
+// Khi máy người dùng CHƯA có thư mục Muse2API hợp lệ ở cả 3 vị trí tìm
+// kiếm, demo TỰ lo nốt khâu cài đặt:
+//   tải bản portable chính thức (MUSE2API_DOWNLOAD_URL) về
+//   state/downloads/ -> giải nén bằng mini-unzip sẵn có của demo (đã có
+//   chống zip-slip từ cơ chế tự cập nhật) -> CHUẨN HOÁ cấu trúc: tìm đệ
+//   quy file Muse2API_Studio.exe, thư mục chứa nó là "gốc thật", dời
+//   toàn bộ nội dung gốc thật thành thư mục con "muse2api/" NGAY trong
+//   thư mục demo (vị trí tìm kiếm số 1) sao cho exe nằm ngay trong
+//   muse2api/ và thư mục _internal còn nguyên bên cạnh exe -> quay lại
+//   luồng spawn chạy ngầm của bản -6.
+// Chống dở dang: tải vào file .part, tải xong mới đổi tên; server bị
+// kill -9 giữa lúc tải/giải nén thì lần khởi động sau dọn sạch phần dở
+// trong state/downloads/ (cleanupMuse2apiDownloads) và làm lại từ đầu.
+// Chỉ 1 lượt tải tại một thời điểm (m2aInstall.active — khoá trong bộ
+// nhớ). Đã có thư mục Muse2API hợp lệ -> TUYỆT ĐỐI không tải lại.
+// Phân loại lỗi: sự cố MẠNG/tải (không tới được GitHub, HTTP lỗi, đứt
+// giữa chừng) -> "download-failed"; gói tải về không giải nén được /
+// không đúng cấu trúc portable -> "install-failed". Sau thất bại, demo
+// KHÔNG tự thử lại vô hạn — người dùng bấm "↻ Tải lại" (endpoint
+// /api/muse2api/install) khi muốn thử lại.
+
+var m2aInstall = {
+  active: false,     // đang có 1 lượt cài chạy (tải hoặc giải nén)
+  state: 'none',     // none | downloading | extracting | done | failed
+  failKind: '',      // download-failed | install-failed (khi state = 'failed')
+  pct: null,         // tiến độ tải 0..100, null = chưa biết (chưa có Content-Length)
+  gotBytes: 0,
+  totalBytes: 0,     // 0 = chưa biết tổng dung lượng
+  error: '',         // nguyên nhân thất bại gần nhất (đã phân loại)
+  startedAt: 0,
+  finishedAt: 0
+};
+
+function installFail(msg) {
+  var e = new Error(msg);
+  e.isInstallFail = true;
+  return e;
+}
+
+// Dọn phần dở trong state/downloads/ (file .part, file zip chưa kịp xử
+// lý, thư mục extract-* còn sót) — gọi lúc server khởi động, khi chắc
+// chắn chưa có lượt cài nào đang chạy trong tiến trình này.
+function cleanupMuse2apiDownloads() {
+  try {
+    if (!fs.existsSync(MUSE2API_DOWNLOAD_DIR)) return;
+    fs.readdirSync(MUSE2API_DOWNLOAD_DIR).forEach(function (name) {
+      try { fs.rmSync(path.join(MUSE2API_DOWNLOAD_DIR, name), { recursive: true, force: true }); } catch (e) {}
+    });
+    m2aLog('[Cài Muse2API] Đã dọn phần tải dở trong state/downloads/ lúc khởi động.');
+  } catch (e) { /* dọn không được thì bỏ qua — không chặn server khởi động */ }
+}
+
+// Tìm đệ quy file Muse2API_Studio.exe trong cây vừa giải nén (gói
+// portable có thể lồng thêm 1 thư mục cha có tên lạ). Sâu tối đa 5 tầng.
+function findExeRecursive(dir, depth) {
+  if (depth > 5) return null;
+  var entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return null; }
+  var i, f;
+  for (i = 0; i < entries.length; i++) {
+    if (entries[i].isFile() && entries[i].name === 'Muse2API_Studio.exe') return path.join(dir, entries[i].name);
+  }
+  for (i = 0; i < entries.length; i++) {
+    if (entries[i].isDirectory()) {
+      f = findExeRecursive(path.join(dir, entries[i].name), depth + 1);
+      if (f) return f;
+    }
+  }
+  return null;
+}
+
+// Tải file theo URL vào destPart (file .part), cập nhật tiến độ vào
+// m2aInstall theo từng chunk. fetch tự theo redirect (GitHub Releases
+// trả 302 sang kho chứa file). Quá MUSE2API_DOWNLOAD_STALL_MS không có
+// thêm byte nào -> abort (mạng treo). Mọi lỗi ở đây là lỗi TẢI.
+async function downloadMuse2apiZip(url, destPart) {
+  var ctrl = new AbortController();
+  var stallTimer = null;
+  function armStall() {
+    if (stallTimer) clearTimeout(stallTimer);
+    stallTimer = setTimeout(function () { ctrl.abort(); }, MUSE2API_DOWNLOAD_STALL_MS);
+  }
+  armStall();
+  var res;
+  try {
+    res = await fetch(url, {
+      redirect: 'follow',
+      signal: ctrl.signal,
+      headers: { 'user-agent': 'ShopeePipelineDemo-Muse2API-Installer' }
+    });
+  } catch (e) {
+    if (stallTimer) clearTimeout(stallTimer);
+    throw new Error('Không tải được Muse2API: ' + ((e && e.name === 'AbortError')
+      ? 'quá ' + Math.round(MUSE2API_DOWNLOAD_STALL_MS / 1000) + ' giây không có dữ liệu — mạng có vẻ bị treo, thử lại sau.'
+      : (((e && e.cause && e.cause.message) || (e && e.message) || String(e)) + ' — kiểm tra mạng/GitHub có vào được không rồi bấm Tải lại.')));
+  }
+  if (!res.ok || !res.body) {
+    if (stallTimer) clearTimeout(stallTimer);
+    throw new Error('Không tải được Muse2API: máy chủ trả HTTP ' + res.status + ' — thử lại sau.');
+  }
+  var total = parseInt(res.headers.get('content-length') || '0', 10);
+  m2aInstall.totalBytes = (isFinite(total) && total > 0) ? total : 0;
+  m2aInstall.gotBytes = 0;
+  m2aInstall.pct = m2aInstall.totalBytes > 0 ? 0 : null;
+  var nodeStream = Readable.fromWeb(res.body);
+  try {
+    await new Promise(function (resolve, reject) {
+      var out = fs.createWriteStream(destPart);
+      var settled = false;
+      function fail(e) { if (!settled) { settled = true; reject(e); } }
+      nodeStream.on('data', function (chunk) {
+        m2aInstall.gotBytes += chunk.length;
+        if (m2aInstall.totalBytes > 0) {
+          m2aInstall.pct = Math.min(100, Math.floor(m2aInstall.gotBytes * 100 / m2aInstall.totalBytes));
+        }
+        armStall();
+      });
+      nodeStream.on('error', fail);
+      out.on('error', fail);
+      out.on('finish', function () { if (!settled) { settled = true; resolve(); } });
+      nodeStream.pipe(out);
+    });
+  } catch (e) {
+    throw new Error('Tải Muse2API bị đứt giữa chừng: ' + ((e && e.name === 'AbortError')
+      ? 'quá lâu không có thêm dữ liệu (mạng treo).'
+      : (((e && e.cause && e.cause.message) || (e && e.message) || String(e)))));
+  } finally {
+    if (stallTimer) clearTimeout(stallTimer);
+  }
+  if (m2aInstall.totalBytes > 0 && m2aInstall.gotBytes !== m2aInstall.totalBytes) {
+    // Không coi là lỗi cứng: một số máy chủ/proxy trả Content-Length
+    // không khớp thực tế — bước giải nén sẽ phán quyết file có lành không.
+    m2aLog('[Cài Muse2API] Dung lượng tải về (' + m2aInstall.gotBytes + ' byte) khác Content-Length (' + m2aInstall.totalBytes + ') — vẫn thử giải nén.');
+  }
+  m2aInstall.pct = 100;
+}
+
+// Thân quy trình cài (chạy nền — startMuse2apiInstall kích hoạt, không
+// ai await trực tiếp ngoài test). Tự ghi trạng thái vào m2aInstall và
+// m2aLog; xong xuôi (kể cả thất bại) đều nhả khoá active.
+async function runMuse2apiInstall(reason) {
+  m2aInstall.state = 'downloading';
+  m2aInstall.failKind = '';
+  m2aInstall.error = '';
+  m2aInstall.pct = null;
+  m2aInstall.gotBytes = 0;
+  m2aInstall.totalBytes = 0;
+  m2aInstall.startedAt = Date.now();
+  var partFile = path.join(MUSE2API_DOWNLOAD_DIR, 'muse2api-portable.zip.part');
+  var zipFile = path.join(MUSE2API_DOWNLOAD_DIR, 'muse2api-portable.zip');
+  var extractDir = path.join(MUSE2API_DOWNLOAD_DIR, 'extract-' + Date.now());
+  var phase = 'download'; // download -> install (để phân loại lỗi ở catch)
+  try {
+    fs.mkdirSync(MUSE2API_DOWNLOAD_DIR, { recursive: true });
+    try { fs.rmSync(partFile, { force: true }); } catch (e) {}
+    m2aLog('[Cài Muse2API] Bắt đầu tự tải Muse2API (' + reason + ') từ ' + MUSE2API_DOWNLOAD_URL);
+    await downloadMuse2apiZip(MUSE2API_DOWNLOAD_URL, partFile);
+    fs.renameSync(partFile, zipFile); // tải xong mới đổi tên — .part còn lại = dấu hiệu dở dang
+    phase = 'install';
+    m2aInstall.state = 'extracting';
+    m2aLog('[Cài Muse2API] Tải xong ' + m2aInstall.gotBytes + ' byte — đang giải nén…');
+    var buf = fs.readFileSync(zipFile);
+    fs.mkdirSync(extractDir, { recursive: true });
+    try {
+      unzipToDir(buf, extractDir);
+    } catch (e) {
+      throw installFail('File tải về không giải nén được (' + ((e && e.message) || e) + ') — bản tải về không đúng định dạng zip của bản portable.');
+    }
+    buf = null;
+    var exePath = findExeRecursive(extractDir, 0);
+    if (!exePath) {
+      throw installFail('Không tìm thấy Muse2API_Studio.exe trong gói vừa tải — bản tải về không đúng cấu trúc của bản portable Muse2API.');
+    }
+    var realRoot = path.dirname(exePath);
+    // Thư mục đích muse2api/ nếu đang tồn tại thì chỉ là thư mục rỗng/
+    // không hợp lệ (findMuse2api đã kết luận chưa có bản hợp lệ) — xóa
+    // làm sạch rồi chép toàn bộ nội dung gốc thật vào.
+    try { fs.rmSync(MUSE2API_TARGET_DIR, { recursive: true, force: true }); } catch (e) {}
+    fs.mkdirSync(MUSE2API_TARGET_DIR, { recursive: true });
+    fs.cpSync(realRoot, MUSE2API_TARGET_DIR, { recursive: true });
+    try { fs.rmSync(extractDir, { recursive: true, force: true }); } catch (e) {}
+    try { fs.rmSync(zipFile, { force: true }); } catch (e) {}
+    var chk = findMuse2api();
+    if (!chk.found || chk.kind !== 'portable' || !fs.existsSync(path.join(MUSE2API_TARGET_DIR, 'Muse2API_Studio.exe'))) {
+      throw installFail('Đã chép Muse2API vào thư mục muse2api/ nhưng demo vẫn không nhận diện được Muse2API_Studio.exe ở đó.');
+    }
+    m2aInstall.state = 'done';
+    m2aInstall.finishedAt = Date.now();
+    m2aLog('[Cài Muse2API] Cài xong vào ' + MUSE2API_TARGET_DIR + ' — chuyển sang khởi động chạy ngầm.');
+    apiProbe.at = 0; // trạng thái API thăm dò lại ngay sau khi spawn
+    muse2apiEnsureRunning('post-install').then(function (r) {
+      if (r && r.message) m2aLog('[Cài Muse2API] Sau cài đặt: ' + r.message);
+    }, function () {});
+  } catch (e) {
+    m2aInstall.state = 'failed';
+    m2aInstall.finishedAt = Date.now();
+    m2aInstall.failKind = (e && e.isInstallFail) || phase === 'install' ? 'install-failed' : 'download-failed';
+    m2aInstall.error = (e && e.message) || String(e);
+    m2aLog('[Cài Muse2API] THẤT BẠI (' + m2aInstall.failKind + '): ' + m2aInstall.error);
+    try { fs.rmSync(partFile, { force: true }); } catch (e2) {}
+    try { fs.rmSync(extractDir, { recursive: true, force: true }); } catch (e2) {}
+  } finally {
+    m2aInstall.active = false;
+  }
+}
+
+// Kích hoạt quy trình tự cài (chạy nền — giao diện theo dõi qua
+// /api/muse-bridge/status). Endpoint /api/muse2api/install và luồng
+// ensure đều đi qua đây. Đã có bản hợp lệ -> không làm gì cả.
+function startMuse2apiInstall(reason) {
+  var d = findMuse2api();
+  if (d.found) return { ok: true, already: true, message: 'Đã có thư mục Muse2API hợp lệ — không cần tải lại.' };
+  if (m2aInstall.active) return { ok: true, installing: true, message: 'Đang tự tải & cài Muse2API…' };
+  if (!m2aSupported()) return { ok: false, error: 'unsupported', message: 'Máy này không phải Windows — demo không tự tải/chạy Muse2API được; hãy tự mở Muse2API như trước.' };
+  m2aInstall.active = true;
+  m2aInstall.state = 'downloading';
+  runMuse2apiInstall(reason || 'ensure'); // chạy nền — KHÔNG await
+  return { ok: true, installing: true, message: 'Đang tự tải Muse2API…' };
+}
+
 // Quản tiến trình chỉ chạy trên Windows; móc test override thì cho phép
 // ở mọi nền (để test trên Linux bằng mock).
 function m2aSupported() {
@@ -1769,7 +2001,21 @@ async function muse2apiEnsureRunning(reason) {
   if (m2aProc.child) return { ok: true, message: 'Muse2API do demo quản đang chạy.' };
   if (m2aEnsureBusy) return { ok: true, message: 'Đang khởi động Muse2API…' };
   var d = findMuse2api();
-  if (!d.found) return { ok: false, error: 'notfound', message: 'Chưa thấy thư mục Muse2API — giải nén Muse2API vào thư mục con "muse2api" ngay trong thư mục demo (hoặc trỏ đường dẫn ở ⚙ Cài đặt nâng cao).' };
+  if (!d.found) {
+    // Từ bản 2026.12.10-7: chưa có thư mục Muse2API ở cả 3 vị trí ->
+    // demo TỰ TẢI & CÀI bản portable (chạy nền; giao diện theo dõi tiến
+    // độ qua /api/muse-bridge/status). Nền không hỗ trợ (không phải
+    // Windows và không có móc test) thì giữ thông báo như cũ.
+    if (!m2aSupported()) return { ok: false, error: 'unsupported', message: 'Máy này không phải Windows — demo không tự tải/chạy Muse2API được; hãy tự mở Muse2API như trước.' };
+    if (m2aInstall.active) return { ok: true, installing: true, message: 'Đang tự tải & cài Muse2API — theo dõi tiến độ ở tab 🧰 Công cụ của popup chat.' };
+    if (m2aInstall.state === 'failed') {
+      // Đã thử cài và thất bại: KHÔNG tự lặp lại vô hạn — chờ người dùng
+      // bấm "↻ Tải lại" (endpoint /api/muse2api/install).
+      return { ok: false, error: m2aInstall.failKind || 'download-failed', message: 'Lần tự cài Muse2API trước đã thất bại: ' + (m2aInstall.error || 'không rõ nguyên nhân') + ' — bấm "↻ Tải lại Muse2API" ở tab 🧰 Công cụ để thử lại.' };
+    }
+    var sti = startMuse2apiInstall(reason);
+    return { ok: true, installing: true, message: sti.message || 'Đang tự tải Muse2API…' };
+  }
   if (d.kind === 'notinstalled') return { ok: false, error: 'notinstalled', message: 'Đã thấy thư mục Muse2API nhưng chưa cài đặt — mở thư mục đó và chạy 01_CAI_DAT.bat 1 lần trước.' };
   if (!m2aSupported()) return { ok: false, error: 'unsupported', message: 'Máy này không phải Windows — demo không tự chạy Muse2API được; hãy tự mở Muse2API như trước.' };
   m2aEnsureBusy = true;
@@ -1840,13 +2086,21 @@ async function muse2apiRestartManaged() {
 }
 
 // Trạng thái tiến trình Muse2API gộp cho /status: kết hợp nhận diện thư
-// mục + tiến trình managed đang giữ + kết quả thăm dò API gần nhất.
+// mục + tiến trình managed đang giữ + kết quả thăm dò API gần nhất +
+// trạng thái TỰ CÀI ĐẶT (bản 2026.12.10-7).
 // procState: running-managed | running-external | starting | stopped |
-// notinstalled | notfound | key-mismatch | unsupported.
+// notinstalled | notfound | key-mismatch | unsupported | downloading |
+// extracting | download-failed | install-failed.
+// Kèm installState (none|downloading|extracting|done|failed),
+// downloadPct (0..100 hoặc null), downloadMB { got, total } (MB, total =
+// null khi chưa biết), downloadBytes { got, total } và installError.
 function muse2apiProcStatus() {
   var d = findMuse2api();
   var st;
-  if (!d.found) st = 'notfound';
+  if (m2aInstall.active && m2aInstall.state === 'downloading') st = 'downloading';
+  else if (m2aInstall.active && m2aInstall.state === 'extracting') st = 'extracting';
+  else if (!d.found && m2aInstall.state === 'failed') st = m2aInstall.failKind || 'download-failed';
+  else if (!d.found) st = 'notfound';
   else if (d.kind === 'notinstalled') st = 'notinstalled';
   else if (!m2aSupported()) st = 'unsupported';
   else if (m2aProc.child) st = (apiProbe.state === 'ok') ? 'running-managed' : 'starting';
@@ -1862,7 +2116,15 @@ function muse2apiProcStatus() {
     pid: m2aProc.pid || null,
     canRestart: !!m2aProc.child,
     lastExit: m2aProc.lastExit || null,
-    spawnError: m2aProc.spawnError || ''
+    spawnError: m2aProc.spawnError || '',
+    installState: m2aInstall.state,
+    downloadPct: m2aInstall.pct,
+    downloadMB: {
+      got: Math.round(m2aInstall.gotBytes / 104857.6) / 10,
+      total: m2aInstall.totalBytes > 0 ? Math.round(m2aInstall.totalBytes / 104857.6) / 10 : null
+    },
+    downloadBytes: { got: m2aInstall.gotBytes, total: m2aInstall.totalBytes > 0 ? m2aInstall.totalBytes : null },
+    installError: m2aInstall.error || ''
   };
 }
 
@@ -1928,7 +2190,7 @@ async function probeMuse2api(base, key) {
   try {
     h = await muse2apiRaw(base, '/healthz', null, MUSE2API_PROBE_TIMEOUT_MS, null);
   } catch (e) {
-    return { state: 'unreachable', message: 'Không gọi được Muse2API tại ' + base + ' (' + apiNetText(e) + '). Demo tự chạy Muse2API ngầm khi thấy thư mục muse2api/ cạnh demo — xem trạng thái ở tab 🧰 Công cụ của popup chat.' };
+    return { state: 'unreachable', message: 'Không gọi được Muse2API tại ' + base + ' (' + apiNetText(e) + '). Demo tự tải (lần đầu) và tự chạy Muse2API ngầm — xem trạng thái ở tab 🧰 Công cụ của popup chat.' };
   }
   if (h.status < 200 || h.status >= 300) {
     return { state: 'unknown', message: 'Địa chỉ ' + base + ' có phản hồi nhưng /healthz trả HTTP ' + h.status + (h.message ? ': ' + h.message : '') + ' — có thể đây không phải Muse2API. Kiểm tra lại địa chỉ.' };
@@ -2015,7 +2277,7 @@ async function callMuse2apiChat(prompt) {
     if (e && e.name === 'AbortError') {
       throw apiError('Muse2API quá ' + Math.round(MUSE2API_TIMEOUT_MS / 1000) + ' giây không trả lời (timeout). Muse2API có thể đang bận hoặc tài khoản Muse bị chậm — thử gửi lại sau.', 'timeout');
     }
-    throw apiError('Không gọi được Muse2API tại ' + base + ' (' + apiNetText(e) + '). Demo tự chạy Muse2API ngầm khi thấy thư mục muse2api/ cạnh demo — kiểm tra trạng thái ở tab 🧰 Công cụ rồi gửi lại.', 'unreachable');
+    throw apiError('Không gọi được Muse2API tại ' + base + ' (' + apiNetText(e) + '). Demo tự tải (lần đầu) và tự chạy Muse2API ngầm — kiểm tra trạng thái ở tab 🧰 Công cụ rồi gửi lại.', 'unreachable');
   }
   if (r.status === 401) {
     throw apiError('Muse2API từ chối API key (HTTP 401' + (r.message ? ': ' + r.message : '') + '). Nếu đang có Muse2API chạy bên ngoài với key khác, hãy tắt nó để demo tự quản; nếu bạn dùng key thủ công, kiểm tra lại key ở ⚙ Cài đặt nâng cao (tab 🧰 Công cụ) rồi gửi lại.', 'badkey');
@@ -2179,8 +2441,9 @@ function genTplId() {
 // unzip) -> sao lưu code hiện tại vào backup/<phiên bản cũ> (giữ tối đa 3
 // bản) -> thay CHỈ file code trong UPDATE_CODE_FILES/UPDATE_CODE_DIRS (không
 // bao giờ đụng config.local.json và state/) -> node --check server.js mới:
-// đạt thì báo người dùng tắt/mở lại server (đợt này KHÔNG tự restart tiến
-// trình), lỗi thì TỰ KHÔI PHỤC từ bản sao lưu vừa tạo.
+// đạt thì server TỰ KHỞI ĐỘNG LẠI (từ bản 2026.12.10-7 — xem
+// scheduleSelfRestart bên dưới) và trang web tự nạp lại; lỗi thì TỰ KHÔI
+// PHỤC từ bản sao lưu vừa tạo và KHÔNG khởi động lại.
 
 function updateError(msg, type) {
   var e = new Error(msg);
@@ -2470,11 +2733,61 @@ async function applyUpdate(repoInput, tokenInput) {
   var fromVersion = APP_VERSION;
   APP_VERSION = readAppVersion();
   try { fs.rmSync(UPDATE_WORK_DIR, { recursive: true, force: true }); } catch (e) {}
-  console.log('[Cập nhật] Đã cập nhật code từ ' + fromVersion + ' lên ' + APP_VERSION + ' (sao lưu tại backup/' + backupName + '). Cần khởi động lại server để dùng bản mới.');
+  console.log('[Cập nhật] Đã cập nhật code từ ' + fromVersion + ' lên ' + APP_VERSION + ' (sao lưu tại backup/' + backupName + '). Server sẽ TỰ KHỞI ĐỘNG LẠI để dùng bản mới.');
   return {
     updated: true, fromVersion: fromVersion, toVersion: APP_VERSION, backup: backupName, repo: chk.repo,
-    message: 'Đã cập nhật từ bản ' + fromVersion + ' lên bản ' + APP_VERSION + '. Hãy TẮT server demo rồi MỞ LẠI (chạy lại start.bat hoặc node server.js) để dùng bản mới — tiến trình đang chạy vẫn là code cũ trong bộ nhớ. config.local.json và dữ liệu trong state/ không bị đụng vào; bản cũ được sao lưu ở backup/' + backupName + '.'
+    message: 'Đã cập nhật từ bản ' + fromVersion + ' lên bản ' + APP_VERSION + '. Server đang TỰ KHỞI ĐỘNG LẠI — trang web sẽ tự nạp lại khi server mới lên (thường chỉ vài giây), bạn không cần tắt/mở gì cả. config.local.json và dữ liệu trong state/ không bị đụng vào; bản cũ được sao lưu ở backup/' + backupName + '.'
   };
+}
+
+// ------------------------- TỰ KHỞI ĐỘNG LẠI SAU CẬP NHẬT -------------------------
+// Từ bản 2026.12.10-7: cập nhật THÀNH CÔNG (đã thay file + qua
+// node --check) thì server TỰ tái khởi động — người dùng không phải tắt
+// cửa sổ console / mở lại start.bat bằng tay nữa:
+//  - spawn tiến trình server MỚI: cùng lệnh node + server.js, cwd = thư
+//    mục demo, stdio 'inherit' (dùng CHUNG cửa sổ console hiện tại của
+//    start.bat — không mở thêm cửa sổ đen mới), env có thêm
+//    DEMO_SELF_RESTART=1;
+//  - tiến trình CŨ thoát sau một khoảng đệm ngắn (800ms chờ spawn +
+//    500ms sau spawn) — đủ để response "đang tự khởi động lại" về tới
+//    trình duyệt trước.
+// Tiến trình mới thấy cổng 4893 còn bị tiến trình cũ giữ (EADDRINUSE)
+// thì THỬ LẠI mỗi 500ms tối đa ~20 giây (chỉ khi có DEMO_SELF_RESTART=1
+// — xem server.on('error') ở cuối file); quá hạn mới chịu thua.
+// Cập nhật THẤT BẠI (badbuild/rollback/không có bản mới) -> KHÔNG gọi
+// hàm này, server cũ cứ chạy như trước.
+// Muse2API không bị spawn trùng: tiến trình mới chạy ensure như thường
+// lệ và ensure đã có chống trùng bằng /healthz (bản -6).
+var selfRestartScheduled = false;
+
+function scheduleSelfRestart() {
+  if (selfRestartScheduled) return;
+  selfRestartScheduled = true;
+  setTimeout(function () {
+    var env = {};
+    Object.keys(process.env).forEach(function (k) { env[k] = process.env[k]; });
+    env.DEMO_SELF_RESTART = '1';
+    var child = null;
+    try {
+      child = childProcess.spawn(process.execPath, [path.join(ROOT, 'server.js')], {
+        cwd: ROOT,
+        env: env,
+        detached: false,
+        windowsHide: false,
+        stdio: 'inherit'
+      });
+    } catch (e) {
+      console.error('[Cập nhật] Tự khởi động lại: spawn tiến trình server mới THẤT BẠI: ' + ((e && e.message) || e) + ' — server cũ vẫn tiếp tục chạy code cũ trong bộ nhớ; hãy mở lại start.bat thủ công để dùng bản mới.');
+      selfRestartScheduled = false;
+      return;
+    }
+    child.on('error', function (e) {
+      console.error('[Cập nhật] Tiến trình server mới lỗi: ' + ((e && e.message) || e));
+    });
+    child.unref(); // tiến trình cũ thoát là việc của mình — không giữ chân nó vì tiến trình con
+    console.log('[Cập nhật] Đã spawn server mới (pid ' + (child.pid || '?') + ', DEMO_SELF_RESTART=1) — tiến trình cũ thoát sau 0,5 giây để nhả cổng ' + PORT + '.');
+    setTimeout(function () { process.exit(0); }, 500);
+  }, 800);
 }
 
 // ------------------------- HTTP SERVER -------------------------
@@ -2677,6 +2990,33 @@ var server = http.createServer(async function (req, res) {
       });
     }
 
+    // ---- Tự tải & cài Muse2API (nút ↻ Tải lại ở tab Công cụ) ----
+    // Kích hoạt quy trình tự tải bản portable + giải nén + chuẩn hoá vào
+    // thư mục muse2api/ trong thư mục demo (chạy nền — theo dõi tiến độ
+    // qua /api/muse-bridge/status). Cũng là đường THỬ LẠI sau khi một
+    // lần cài đã thất bại (download-failed / install-failed). Đã có thư
+    // mục Muse2API hợp lệ -> không tải lại, chỉ ensure chạy ngầm.
+    if (req.method === 'POST' && p === '/api/muse2api/install') {
+      var ins = startMuse2apiInstall('ui');
+      if (ins.already) {
+        var ensI = await muse2apiEnsureRunning('ui-install');
+        return sendJson(res, 200, {
+          ok: true, already: true,
+          message: ensI.message || 'Đã có Muse2API hợp lệ — không cần tải lại.',
+          muse2apiProc: muse2apiProcStatus(),
+          apiState: currentApiState()
+        });
+      }
+      return sendJson(res, 200, {
+        ok: !!ins.ok,
+        installing: !!ins.installing,
+        message: ins.message || '',
+        error: ins.error || '',
+        muse2apiProc: muse2apiProcStatus(),
+        apiState: currentApiState()
+      });
+    }
+
     // ---- Khởi động lại Muse2API ----
     // CHỈ khởi động lại được tiến trình do demo quản (managed). Tiến trình
     // chạy bên ngoài -> 400 kèm hướng dẫn (demo không đụng vào).
@@ -2778,7 +3118,16 @@ var server = http.createServer(async function (req, res) {
           Object.prototype.hasOwnProperty.call(uab, 'repo') ? uab.repo : undefined,
           Object.prototype.hasOwnProperty.call(uab, 'token') ? uab.token : undefined
         );
-        return sendJson(res, 200, Object.assign({ ok: true }, ures));
+        var uout = Object.assign({ ok: true }, ures);
+        // Cập nhật THÀNH CÔNG -> server TỰ KHỞI ĐỘNG LẠI (bản
+        // 2026.12.10-7): gắn cờ restarting cho trang web biết để hiện
+        // dòng chờ + tự nạp lại; việc spawn tiến trình mới diễn ra SAU
+        // khi response này đã về tới trình duyệt (scheduleSelfRestart
+        // tự đệm thời gian). Thất bại/không có bản mới -> không restart.
+        if (ures.updated) uout.restarting = true;
+        sendJson(res, 200, uout);
+        if (ures.updated) scheduleSelfRestart();
+        return;
       } catch (e) {
         return sendJson(res, 200, { ok: false, errorType: (e && e.errType) || 'unknown', error: String((e && e.message) || e), currentVersion: APP_VERSION });
       } finally {
@@ -3218,7 +3567,12 @@ initThreads();
 // đánh dấu managed + lưu config ngay (key người dùng đã đặt thủ công ở các
 // bản trước được tôn trọng nguyên vẹn, không sinh đè).
 ensureMuse2apiKey();
-server.listen(PORT, function () {
+// Tự cài Muse2API (bản 2026.12.10-7): dọn phần tải/giải nén DỞ của lần
+// chạy trước (nếu server từng bị kill -9 giữa lúc tải) — lượt cài mới sẽ
+// làm lại sạch sẽ từ đầu khi ensure chạy.
+cleanupMuse2apiDownloads();
+
+function onServerListening() {
   console.log('Shopee Pipeline Demo (đa luồng) đang chạy: http://localhost:' + PORT);
   // Chat Bot Muse: thăm dò trạng thái Muse2API + xử lý tiếp các job chat
   // còn đang chờ/dang dở từ trước khi server tắt (job running đã được trả
@@ -3239,4 +3593,21 @@ server.listen(PORT, function () {
       console.log('- ' + threadLabel(t) + ' (' + id + '): có phiên chưa hoàn tất được lưu từ trước — mở web và bấm "Chạy tiếp" trong cụm của luồng để đi tiếp.');
     }
   });
+}
+
+// Mở cổng 4893. Trường hợp ĐẶC BIỆT của tự khởi động lại sau cập nhật
+// (env DEMO_SELF_RESTART=1): tiến trình cũ có thể chưa nhả cổng kịp ->
+// gặp EADDRINUSE thì THỬ LẠI mỗi 500ms, tối đa ~20 giây, thay vì chết
+// ngay. Khởi động THƯỜNG (không có env này) mà trùng cổng -> báo lỗi và
+// thoát ngay như cũ (tránh nuốt lỗi khi người dùng mở 2 server thật).
+var LISTEN_RETRY_DEADLINE = Date.now() + 20000;
+server.on('error', function (e) {
+  if (e && e.code === 'EADDRINUSE' && process.env.DEMO_SELF_RESTART === '1' && Date.now() < LISTEN_RETRY_DEADLINE) {
+    console.log('Cổng ' + PORT + ' đang bận (tiến trình server cũ chưa nhả) — thử mở lại sau 500ms…');
+    setTimeout(function () { server.listen(PORT, onServerListening); }, 500);
+    return;
+  }
+  console.error('Không khởi động được server demo: ' + ((e && e.message) || e));
+  process.exit(1);
 });
+server.listen(PORT, onServerListening);

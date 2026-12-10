@@ -110,26 +110,41 @@ Popup **🤖 Chat Muse** cho bạn "xin từ khoá" theo ngành từ Muse rồi
 > **Từ bản 2026.12.10-6 — demo TỰ QUẢN Muse2API:** demo **tự tìm thư mục
 > Muse2API, tự chạy nó NGẦM và tự sinh API key** cho nó. Bạn **không phải
 > tự mở Muse2API, không phải lấy/dán key nữa**.
+>
+> **Từ bản 2026.12.10-7 — demo TỰ TẢI & TỰ CÀI Muse2API:** máy chưa có
+> Muse2API thì demo **tự tải bản portable chính thức (v1.6.8) từ GitHub
+> Releases của dự án Muse2API, tự giải nén và tự đặt vào đúng chỗ** rồi
+> mới tự chạy ngầm như trên. Bạn **không phải tự tải, tự giải nén hay đặt
+> thư mục nữa** — mở demo lên là demo tự lo hết.
 
 ### Thiết lập Muse2API (làm 1 lần)
 
-1. **Đặt thư mục Muse2API đúng chỗ**: giải nén Muse2API vào thư mục con
-   **`muse2api/`** ngay trong thư mục demo (hoặc thư mục `muse2api/` ngang
-   cấp với thư mục demo). Demo tự tìm theo thứ tự đó; nếu bạn để ở chỗ khác,
-   mở popup Chat Muse → tab **🧰 Công cụ** → mục **⚙ Cài đặt nâng cao** →
-   điền ô **Thư mục Muse2API** rồi bấm Lưu.
-   - Bản **portable**: trong thư mục phải có `Muse2API_Studio.exe`.
-   - Bản **mã nguồn**: phải có `windows_standalone.py` và **đã chạy
+1. **Mở demo** (`start.bat`) — demo tự lo toàn bộ phần Muse2API:
+   - Nếu máy **chưa có Muse2API**: demo **tự tải bản portable chính thức**
+     về (lần đầu sẽ lâu hơn tùy tốc độ mạng — theo dõi ở popup Chat Muse →
+     tab **🧰 Công cụ**: dòng trạng thái hiện "⬇ Đang tự tải Muse2API… %"
+     kèm thanh tiến độ, rồi "📦 Đang giải nén…"), tự cài vào thư mục con
+     **`muse2api/`** ngay trong thư mục demo.
+   - Sau đó demo **tự khởi động Muse2API chạy ngầm** (nếu chưa có bản nào
+     đang chạy) và **tự sinh API key** truyền cho nó. Bạn không cần tải app,
+     không cần mở app Muse2API, không cần lấy key ở đâu cả. Dòng trạng thái
+     sẽ báo "✔ Muse2API đang chạy ngầm — đã kết nối, sẵn sàng chat". Có nút
+     **▶ Khởi động Muse2API** (khi nó đang dừng) và **↻ Khởi động lại** (chỉ
+     áp dụng cho bản do demo tự quản).
+   - Nếu lần tự tải **thất bại** (mất mạng, GitHub không vào được, gói tải
+     về lỗi): dòng trạng thái hiện rõ nguyên nhân kèm nút
+     **↻ Tải lại Muse2API** — mạng ổn định lại thì bấm nút đó, demo tải
+     lại từ đầu. Demo **không** tự thử lại vô hạn.
+   - *Đường dự phòng (thường không cần):* nếu bạn đã có sẵn Muse2API và
+     muốn dùng bản đó, cứ đặt thư mục của nó là `muse2api/` ngay trong thư
+     mục demo (hoặc ngang cấp với thư mục demo) — demo thấy có bản hợp lệ
+     thì **không tải gì thêm**. Để ở chỗ khác nữa thì mở tab 🧰 Công cụ →
+     **⚙ Cài đặt nâng cao** → điền ô **Thư mục Muse2API** rồi bấm Lưu.
+     Bản **portable**: trong thư mục phải có `Muse2API_Studio.exe`. Bản
+     **mã nguồn**: phải có `windows_standalone.py` và **đã chạy
      `01_CAI_DAT.bat` 1 lần** trong thư mục đó (để có thư mục `.venv`) —
      chưa chạy thì trạng thái sẽ báo "chưa cài đặt".
-2. **Mở demo** (`start.bat`) — demo **tự khởi động Muse2API chạy ngầm**
-   ngay khi server lên (nếu chưa có bản nào đang chạy) và **tự sinh API key**
-   truyền cho nó. Bạn không cần mở app Muse2API, không cần lấy key ở đâu
-   cả. Trong popup Chat Muse → tab **🧰 Công cụ**, dòng trạng thái sẽ báo
-   "✔ Muse2API đang chạy ngầm — đã kết nối, sẵn sàng chat". Có nút
-   **▶ Khởi động Muse2API** (khi nó đang dừng) và **↻ Khởi động lại** (chỉ
-   áp dụng cho bản do demo tự quản).
-3. **Việc tay duy nhất còn lại — đăng nhập Muse 1 lần**: bấm nút
+2. **Việc tay duy nhất còn lại — đăng nhập Muse 1 lần**: bấm nút
    **🌐 Mở trang quản trị Muse2API** (ở tab 🧰 Công cụ) và **đăng nhập /
    import cookie tài khoản Muse** của bạn trong trang quản trị đó (làm
    1 lần — Muse2API dùng nó để chạy phiên Muse của nó; demo không hề chạm
@@ -280,7 +295,7 @@ trong khung chat ghi rõ **lỗi gì + nên làm gì**:
 
 | Loại lỗi | Nghĩa | Bạn nên làm |
 |---|---|---|
-| `unreachable` | Không gọi được Muse2API (chưa chạy / sai địa chỉ / sai cổng) | Xem dòng trạng thái ở tab 🧰 Công cụ: chưa thấy thư mục Muse2API thì giải nén nó vào thư mục `muse2api/` cạnh demo; đang dừng thì bấm **▶ Khởi động Muse2API** |
+| `unreachable` | Không gọi được Muse2API (chưa chạy / sai địa chỉ / sai cổng) | Xem dòng trạng thái ở tab 🧰 Công cụ: chưa có Muse2API thì demo tự tải & cài (thất bại thì bấm **↻ Tải lại Muse2API**); đang dừng thì bấm **▶ Khởi động Muse2API** |
 | `badkey` | Muse2API từ chối API key (HTTP 401) | Thường là đang có Muse2API chạy BÊN NGOÀI với key khác — tắt bản bên ngoài để demo tự quản; nếu bạn dùng key thủ công, kiểm tra lại key ở ⚙ Cài đặt nâng cao (tab 🧰 Công cụ) |
 | `noaccount` | Muse2API chưa có tài khoản Muse khả dụng (nó báo "没有可用账号") | Bấm nút **🌐 Mở trang quản trị Muse2API** (tab 🧰 Công cụ, hoặc link ngay trong bong bóng lỗi) và **đăng nhập / import cookie tài khoản Muse** 1 lần |
 | `timeout` | Quá 300 giây Muse2API chưa trả lời xong | Muse2API có thể đang bận — thử gửi lại sau; cần thì tăng `MUSE2API_TIMEOUT_MS` |
@@ -473,7 +488,10 @@ Format response thật của API **đã được kiểm chứng** bằng file re
 - **Timeout chat Muse2API:** biến môi trường `MUSE2API_TIMEOUT_MS` (mặc định 300000 ms = 300 giây)
   — thời gian demo chờ tối đa cho mỗi prompt chat qua Muse2API. Địa chỉ + API key + thư mục của
   Muse2API thì đặt trong popup Chat Muse (tab 🧰 Công cụ → ⚙ Cài đặt nâng cao), không qua biến
-  môi trường; mặc định demo tự chạy Muse2API ngầm và tự sinh key nên không cần đặt gì.
+  môi trường; mặc định demo tự tải (lần đầu), tự chạy Muse2API ngầm và tự sinh key nên không cần đặt gì.
+- **Đổi nguồn tải Muse2API:** biến môi trường `MUSE2API_DOWNLOAD_URL` (mặc định là URL bản
+  portable v1.6.8 chính thức trên GitHub Releases của dự án Muse2API) — chỉ đổi khi được hướng
+  dẫn dùng nguồn tải khác/máy chủ test.
 
 ## Cập nhật tự động qua GitHub
 
@@ -507,7 +525,8 @@ Phiên bản hiện tại của bản demo đang chạy được ghi trong file 
   Trình tự: tải gói zip của release → giải nén bằng bộ giải nén tích sẵn trong demo (không cần máy có unzip) →
   **sao lưu toàn bộ code hiện tại** vào `backup/<phiên bản cũ>-<thời gian>` → thay **chỉ các file code**
   (`server.js`, `public/`, `xlsx-mini.js`, `HUONG-DAN.md`, `start.bat`, `VERSION`) →
-  tự kiểm tra cú pháp `server.js` mới.
+  tự kiểm tra cú pháp `server.js` mới → đạt thì **server tự khởi động lại** và trang web tự nạp lại
+  (từ bản 2026.12.10-7 — xem mục "Giới hạn hiện tại" bên dưới).
 - **Những thứ KHÔNG BAO GIỜ bị đụng vào khi cập nhật:** `config.local.json` (key, cookie, token, cài đặt)
   và toàn bộ thư mục `state/` (phiên chạy, dữ liệu đã cào/check của mọi luồng) — kể cả khi gói mới có chứa
   các file đó, demo cũng bỏ qua.
@@ -522,8 +541,13 @@ Phiên bản hiện tại của bản demo đang chạy được ghi trong file 
 
 ### Giới hạn hiện tại (đọc kỹ)
 
-- **Cập nhật xong phải TẮT server rồi MỞ LẠI** (chạy lại `start.bat` hoặc `node server.js`) mới chạy code mới —
-  tiến trình đang chạy vẫn giữ code cũ trong bộ nhớ, demo **không tự khởi động lại tiến trình**.
+- **Từ bản 2026.12.10-7: cập nhật xong server TỰ KHỞI ĐỘNG LẠI** — bấm **⬇ Cập nhật ngay** là xong:
+  server tự tắt tiến trình cũ, mở tiến trình mới chạy code mới (dùng chung cửa sổ console của
+  `start.bat`, không mở thêm cửa sổ đen), và **trang web tự nạp lại** khi server mới lên. Bạn không
+  phải tắt console/mở lại `start.bat` bằng tay nữa. Mở lại `start.bat` thủ công chỉ còn là **phương
+  án dự phòng** khi tự khởi động lại thất bại (trang web chờ quá ~30 giây không thấy server mới sẽ
+  hiện hướng dẫn này). Cập nhật THẤT BẠI (vd bản mới lỗi cú pháp, đã tự khôi phục về bản cũ) thì
+  server **không** tự khởi động lại — bản cũ cứ chạy tiếp như trước.
 - Lỗi thường gặp: *"Không thấy repo hoặc token sai/thiếu quyền"* — repo Private mà thiếu/sai token cũng cho
   đúng thông báo này (GitHub cố tình trả 404 để giấu repo Private); *"repo chưa có bản phát hành nào"* —
   repo có code nhưng chưa ai đăng Release.
@@ -548,7 +572,8 @@ shopee-pipeline-demo/
   state/last-api-raw-<id luồng>.json <- response gốc các lượt cào của từng luồng, mỗi từ khóa 1 mục (tự sinh, không chứa key/cookie)
   state/muse-bridge.json            <- hàng đợi job + lịch sử chat Muse + câu hỏi mẫu tự thêm + form trả lời mặc định (tự sinh khi dùng popup Chat Muse; giữ tên file cũ để không mất lịch sử)
   state/muse2api.log                 <- nhật ký khởi động/vận hành của tiến trình Muse2API do demo tự spawn chạy ngầm (tự sinh, KHÔNG chứa key)
-  muse2api/                          <- (BẠN tự giải nén Muse2API vào đây — hoặc thư mục muse2api/ ngang cấp với thư mục demo) để demo tự chạy nó ngầm; KHÔNG có sẵn trong file zip demo
+  muse2api/                          <- Muse2API do DEMO TỰ TẢI & TỰ CÀI vào đây từ bản 2026.12.10-7 (bản portable chính thức; hoặc bạn tự đặt sẵn 1 bản vào đây / ngang cấp với thư mục demo thì demo dùng luôn, không tải thêm); KHÔNG có sẵn trong file zip demo
+  state/downloads/                   <- nơi demo tải dở gói Muse2API khi tự cài (tự sinh, tự dọn sạch mỗi lần server khởi động; không chứa key)
   config.local.json                  <- apiKey + mảng threads (cookie/maxProducts từng luồng) + cài đặt cập nhật GitHub (repo/token) + cấu hình Muse2API (địa chỉ + key m2a_ do demo TỰ SINH/tự quản, hoặc key thủ công của bạn) (tự sinh khi chạy — KHÔNG có trong file zip, đừng chia sẻ)
   backup/                            <- bản sao lưu code cũ sau mỗi lần tự cập nhật (tự sinh, giữ tối đa 3 bản)
   HUONG-DAN.md                       <- file này

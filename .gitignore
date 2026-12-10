@@ -8,3 +8,6 @@ backup/
 # Khác
 *.log
 node_modules/
+
+# Thư mục Muse2API do demo TỰ TẢI & CÀI trên máy người dùng (không phải code của demo)
+muse2api/
