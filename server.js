@@ -2020,6 +2020,41 @@ function syncMuse2apiEnvKey(d) {
   }
 }
 
+// GHI ÉP 1 key cụ thể vào .env của Muse2API (dùng cho nút "Đổi key
+// Muse2API", bản 2026.12.10-11) — khác syncMuse2apiEnvKey ở chỗ hàm
+// này KHÔNG nhận key sẵn có trong .env mà THAY bằng key được chỉ định:
+// chỉ sửa đúng dòng MUSE2API_KEY (kể cả dòng rỗng), giữ nguyên mọi
+// dòng khác; kèm dòng MUSE2API_PORT (suy từ muse2apiBase) nếu .env
+// chưa có. Ghi atomic (file tạm -> rename). Trả { ok } hoặc
+// { ok:false, error }. Key không bao giờ bị ghi vào log ở đây.
+function writeMuse2apiEnvKey(d, key) {
+  try {
+    if (!d || !d.dir) return { ok: false, error: 'Không xác định được thư mục Muse2API.' };
+    var envPath = path.join(d.dir, '.env');
+    var existed = fs.existsSync(envPath);
+    var raw = existed ? fs.readFileSync(envPath, 'utf8') : '';
+    if (raw.charCodeAt(0) === 0xFEFF) raw = raw.slice(1); // bỏ BOM như syncMuse2apiEnvKey
+    var values = parseMuse2apiEnv(raw);
+    var lines = existed ? raw.split(/\r?\n/) : [];
+    while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
+    var done = false;
+    for (var i = 0; i < lines.length; i++) {
+      if (/^\s*MUSE2API_KEY\s*=/.test(lines[i])) {
+        lines[i] = 'MUSE2API_KEY=' + key;
+        done = true;
+      }
+    }
+    if (!done) lines.push('MUSE2API_KEY=' + key);
+    if (!('MUSE2API_PORT' in values)) lines.push('MUSE2API_PORT=' + muse2apiPort());
+    var tmp = envPath + '.tmp-demo';
+    fs.writeFileSync(tmp, lines.join('\n') + '\n', 'utf8');
+    fs.renameSync(tmp, envPath);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e && e.message) || String(e) };
+  }
+}
+
 // Spawn Muse2API chạy ngầm: portable chạy bằng chế độ dịch vụ
 // "--service" (không giao diện), source chạy windows_standalone.py run
 // như cũ. Key dùng chung được đồng bộ qua .env của Muse2API TRƯỚC khi
@@ -2199,6 +2234,171 @@ async function muse2apiRestartManaged() {
   if (m2aProc.child === child) { m2aProc.child = null; m2aProc.pid = null; }
   apiProbe.at = 0;
   return spawnMuse2api('restart');
+}
+
+// Kiểm chứng 1 key Muse2API: chờ /healthz lên rồi gọi /v1/models bằng
+// đúng key đó, lặp cho tới deadline (timeoutMs). Trả { ok:true } hoặc
+// { ok:false, reason } với reason là tình trạng cuối cùng gặp (không
+// bao giờ chứa key).
+async function verifyMuse2apiKey(base, key, timeoutMs) {
+  var deadline = Date.now() + (timeoutMs || 25000);
+  var last = 'dịch vụ chưa trả lời';
+  while (Date.now() < deadline) {
+    var alive = false;
+    try {
+      var h = await muse2apiRaw(base, '/healthz', null, 2500, null);
+      alive = h.status >= 200 && h.status < 300;
+      if (!alive) last = '/healthz trả HTTP ' + h.status;
+    } catch (e) { last = 'chưa gọi được Muse2API (' + apiNetText(e) + ')'; }
+    if (alive) {
+      try {
+        var m = await muse2apiRaw(base, '/v1/models', null, 2500, key);
+        if (m.status >= 200 && m.status < 300) return { ok: true };
+        if (m.status === 401) last = '/v1/models vẫn từ chối key mới (HTTP 401)';
+        else last = '/v1/models trả HTTP ' + m.status;
+      } catch (e) { last = 'gọi /v1/models lỗi (' + apiNetText(e) + ')'; }
+    }
+    await new Promise(function (r) { setTimeout(r, 900); });
+  }
+  return { ok: false, reason: last };
+}
+
+var m2aRotateBusy = false;
+
+// ------------------------- ĐỔI KEY MUSE2API (bản 2026.12.10-11) --------
+// Nút "🔑 Đổi key Muse2API" ở tab 🧰 Công cụ: 1 click KHÉP KÍN thay
+// cho quy trình thủ công nhiều vòng trước đây (tự sửa .env bằng tay ->
+// lệch key giữa demo và Muse2API -> trang quản trị kẹt "Chờ API
+// key"). Luồng:
+//   1. Sinh key mới bằng generator managed sẵn có (genMuse2apiKey).
+//   2. Cập nhật config demo: muse2apiKey = key mới,
+//      muse2apiKeyManaged = true, lưu atomic.
+//   3. Chưa cài Muse2API (notfound/notinstalled) -> dừng ở đây với
+//      trạng thái rõ ràng: demo đã đổi key, chưa ghi được .env; lần
+//      cài/chạy Muse2API tới, ensure/sync (cơ chế -9) sẽ tự ghi key
+//      này vào .env của nó.
+//   4. Ghi ÉP key mới vào .env của Muse2API (writeMuse2apiEnvKey —
+//      chỉ sửa dòng MUSE2API_KEY, giữ các dòng khác, atomic).
+//   5. Khởi động lại dịch vụ cho nó nạp key mới:
+//      - Tiến trình MANAGED do demo quản -> dừng + spawn lại
+//        --service theo đúng cơ chế restart sẵn có.
+//      - Dịch vụ đang chạy EXTERNAL (người dùng tự mở/bấm "Chạy dịch
+//        vụ" trong Studio) -> TUYỆT ĐỐI không giết tiến trình lạ: trả
+//        needsManualRestart=true để UI hướng dẫn khởi động lại trong
+//        Studio (bản external đó đọc lại .env sẽ nạp key mới).
+//      - Dịch vụ đang tắt -> spawn mới bằng key mới.
+//   6. Kiểm chứng bằng verifyMuse2apiKey (healthz + /v1/models bằng
+//      key MỚI) -> state ok | pending.
+// BẢO MẬT: key mới chỉ rời server ở dạng CHE (keyHint qua maskKey) —
+// không vào response đầy đủ, không vào state/muse2api.log, không vào
+// bất kỳ thông điệp lỗi nào.
+async function muse2apiRotateKey() {
+  if (m2aRotateBusy) {
+    return { ok: false, error: 'busy', state: 'busy', message: 'Đang có một lượt đổi key khác chạy — chờ lượt đó xong rồi thử lại.' };
+  }
+  m2aRotateBusy = true;
+  try {
+    var base = normalizeMuse2apiBase(localConfig.muse2apiBase);
+    var newKey = genMuse2apiKey();
+    var d = findMuse2api();
+    var out = {
+      ok: true, state: '', message: '', error: '',
+      keyHint: maskKey(newKey),
+      wroteEnv: false, restarted: false, verified: false,
+      needsManualRestart: false
+    };
+    m2aLog('Đổi key Muse2API: bắt đầu lượt đổi key theo yêu cầu từ giao diện (chỉ ghi sự kiện, không ghi giá trị key).');
+
+    // (2) Config demo sang key mới — managed.
+    localConfig.muse2apiKey = newKey;
+    localConfig.muse2apiKeyManaged = true;
+    saveConfig();
+    apiProbe.at = 0;
+
+    // (3) Chưa cài Muse2API -> chưa có .env để ghi.
+    if (!d.found || d.kind === 'notinstalled') {
+      out.state = d.found ? 'notinstalled' : 'notfound';
+      out.message = 'Đã đổi key trong demo (key mới: ' + out.keyHint + '), nhưng Muse2API ' +
+        (d.found ? 'đã thấy thư mục mà chưa cài đặt xong' : 'chưa có trên máy này') +
+        ' nên chưa ghi được vào file .env của nó. Khi Muse2API được cài/chạy lần tới, demo sẽ tự ghi key này vào .env của nó — bạn không cần làm gì thêm.';
+      m2aLog('Đổi key Muse2API: demo đã đổi key; chưa ghi được .env vì Muse2API ở trạng thái ' + out.state + '.');
+      return out;
+    }
+
+    // (4) Ghi ép key mới vào .env.
+    var w = writeMuse2apiEnvKey(d, newKey);
+    if (!w.ok) {
+      out.ok = false;
+      out.state = 'envwrite';
+      out.error = 'envwrite';
+      out.message = 'Không ghi được key mới vào file .env của Muse2API (' + (w.error || 'lỗi lạ') + '). Key trong demo đã đổi nhưng Muse2API vẫn giữ key cũ — hãy kiểm tra thư mục Muse2API có bị khoá/ghi-đè bởi chương trình khác không rồi bấm Đổi key lại.';
+      m2aLog('Đổi key Muse2API: ghi .env THẤT BẠI (' + (w.error || '') + ') — demo đã đổi key, Muse2API chưa theo kịp.');
+      return out;
+    }
+    out.wroteEnv = true;
+    m2aLog('Đổi key Muse2API: đã ghi key mới vào .env của Muse2API và khớp config demo.');
+
+    // (5) Khởi động lại dịch vụ.
+    if (m2aProc.child) {
+      var child = m2aProc.child;
+      var pid = m2aProc.pid;
+      m2aLog('Đổi key Muse2API: khởi động lại tiến trình managed (pid ' + (pid || '?') + ') để nạp key mới.');
+      await killM2aChild(child, pid);
+      if (m2aProc.child === child) { m2aProc.child = null; m2aProc.pid = null; }
+      apiProbe.at = 0;
+      var sp = spawnMuse2api('rotate-key');
+      if (!sp.ok) {
+        out.ok = false;
+        out.state = sp.error || 'spawnfail';
+        out.error = out.state;
+        out.message = 'Đã ghi key mới vào .env nhưng demo không khởi động lại được Muse2API: ' + (sp.message || 'không rõ nguyên nhân') + ' — bấm "▶ Khởi động Muse2API" để chạy nó bằng key mới.';
+        return out;
+      }
+      out.restarted = true;
+    } else {
+      var alive = false;
+      try {
+        var h = await muse2apiRaw(base, '/healthz', null, 3000, null);
+        alive = h.status >= 200 && h.status < 300;
+      } catch (e) { alive = false; }
+      if (alive) {
+        out.needsManualRestart = true;
+        out.state = 'needsManualRestart';
+        out.message = 'Đã ghi key mới vào .env của Muse2API và đã khớp key trong demo. NHƯNG dịch vụ Muse2API đang chạy là bản do bạn tự mở (demo không quản) nên demo không khởi động lại thay được — hãy bấm "Chạy lại dịch vụ" trong cửa sổ Studio Muse2API (hoặc tắt hẳn Studio để demo tự quản) để nó nạp key mới từ .env. Sau đó trang quản trị Muse2API sẽ cần đăng nhập lại bằng key mới 1 lần.';
+        setApiProbe('badkey', 'Muse2API đang chạy bên ngoài vẫn dùng key CŨ, còn demo vừa đổi sang key mới — tạm thời chưa khớp. Hãy khởi động lại dịch vụ Muse2API trong Studio để nó nạp key mới từ file .env.');
+        m2aLog('Đổi key Muse2API: dịch vụ đang chạy EXTERNAL — chờ người dùng khởi động lại trong Studio để nạp key mới.');
+        return out;
+      }
+      var sp2 = spawnMuse2api('rotate-key');
+      if (!sp2.ok) {
+        out.ok = false;
+        out.state = sp2.error || 'spawnfail';
+        out.error = out.state;
+        out.message = 'Đã ghi key mới vào .env nhưng demo không khởi động được Muse2API: ' + (sp2.message || 'không rõ nguyên nhân') + ' — bấm "▶ Khởi động Muse2API" để chạy nó bằng key mới.';
+        return out;
+      }
+      out.restarted = true;
+    }
+
+    // (6) Kiểm chứng bằng key mới.
+    var ver = await verifyMuse2apiKey(base, newKey, 25000);
+    if (ver.ok) {
+      out.verified = true;
+      out.state = 'ok';
+      out.message = 'Đã đổi key Muse2API xong — key mới (' + out.keyHint + ') đã ghi vào .env của Muse2API, dịch vụ đã khởi động lại và kiểm chứng OK bằng chính key mới. Chat dùng được ngay. Lưu ý: trang quản trị Muse2API sẽ cần đăng nhập lại bằng key mới 1 lần.';
+      setApiProbe('ok', 'Đã kết nối Muse2API tại ' + base + ' — server đang chạy và API key (vừa đổi mới) đúng. Sẵn sàng chat.');
+      m2aLog('Đổi key Muse2API: kiểm chứng OK — dịch vụ đã chạy bằng key mới.');
+    } else {
+      out.state = 'pending';
+      out.message = 'Đã ghi key mới vào .env và đã khởi động lại Muse2API, nhưng kiểm chứng chưa thông (' + ver.reason + '). Dịch vụ có thể cần thêm ít giây để mở cổng — chờ một lát rồi bấm "🔍 Kiểm tra kết nối".';
+      apiProbe.at = 0;
+      refreshApiProbe();
+      m2aLog('Đổi key Muse2API: đã spawn lại dịch vụ nhưng kiểm chứng chưa thông (' + ver.reason + ').');
+    }
+    return out;
+  } finally {
+    m2aRotateBusy = false;
+  }
 }
 
 // Trạng thái tiến trình Muse2API gộp cho /status: kết hợp nhận diện thư
@@ -3168,6 +3368,29 @@ var server = http.createServer(async function (req, res) {
         ok: !!rst.ok,
         message: rst.message || '',
         error: rst.error || '',
+        apiState: currentApiState(),
+        muse2apiProc: muse2apiProcStatus()
+      });
+    }
+
+    // ---- Đổi key Muse2API (nút 🔑 ở tab Công cụ, bản 2026.12.10-11) ----
+    // 1 click khép kín (xem muse2apiRotateKey): sinh key mới -> ghi vào
+    // .env của Muse2API -> khớp config demo -> khởi động lại dịch vụ
+    // nếu demo quản (external thì KHÔNG giết tiến trình lạ, trả
+    // needsManualRestart để UI hướng dẫn) -> kiểm chứng bằng key mới.
+    // Key mới KHÔNG bao giờ rời server dạng đầy đủ — chỉ keyHint đã che.
+    if (req.method === 'POST' && p === '/api/muse2api/rotate-key') {
+      var rot = await muse2apiRotateKey();
+      return sendJson(res, rot.ok ? 200 : 400, {
+        ok: !!rot.ok,
+        state: rot.state || '',
+        message: rot.message || '',
+        error: rot.error || '',
+        keyHint: rot.keyHint || '',
+        wroteEnv: !!rot.wroteEnv,
+        restarted: !!rot.restarted,
+        verified: !!rot.verified,
+        needsManualRestart: !!rot.needsManualRestart,
         apiState: currentApiState(),
         muse2apiProc: muse2apiProcStatus()
       });

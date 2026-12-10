@@ -381,6 +381,7 @@
           <button class="btn-run btn-small" id="btnM2aEnsure" type="button">▶ Khởi động Muse2API</button>
           <button class="btn-run btn-small" id="btnM2aInstall" type="button" style="display:none">↻ Tải lại Muse2API</button>
           <button class="btn-resume btn-small" id="btnM2aRestart" type="button">↻ Khởi động lại</button>
+          <button class="btn-resume btn-small" id="btnM2aRotate" type="button">🔑 Đổi key Muse2API</button>
           <button class="btn-reset btn-small" id="btnM2aAdmin" type="button">🌐 Mở trang quản trị Muse2API</button>
         </div>
         <div class="m2a-state" id="m2aProcMsg"></div>
@@ -1523,6 +1524,7 @@ var m2aAutoEnsured = false; // tự bấm ensure tối đa 1 lần mỗi lần m
 // dòng trạng thái chính DUY NHẤT của khối.
 var m2aLastProcState = '';
 var m2aMsgPhase = null;
+var m2aRotating = false; // đang chạy lượt ĐỔI KEY (bản 2026.12.10-11): trong lúc này renderM2aProc KHÔNG tự xoá m2aProcMsg — dòng tiến trình đổi key là dòng trạng thái chính duy nhất của khối
 function m2aPhaseOf(ps) {
   if (ps === 'downloading' || ps === 'extracting') return 'installing';
   if (ps === 'download-failed' || ps === 'install-failed') return 'failed';
@@ -1550,7 +1552,10 @@ function renderM2aProc(st) {
   // nén -> xoá thông điệp bấm-nút, chỉ còn dòng tiến độ; pha đổi khác
   // pha lúc ghi thông điệp -> thông điệp đó đã cũ, xoá đi. Nhờ vậy
   // khối Công cụ chỉ còn ĐÚNG 1 kết luận tại mỗi thời điểm.
-  if (pr.procState === 'downloading' || pr.procState === 'extracting') {
+  if (m2aRotating) {
+    // Đang đổi key: giữ nguyên dòng tiến trình trong m2aProcMsg cho tới
+    // khi lượt đổi key tự ghi kết quả cuối (xem btnM2aRotate).
+  } else if (pr.procState === 'downloading' || pr.procState === 'extracting') {
     clearM2aProcMsg();
   } else if (m2aMsgPhase !== null && m2aMsgPhase !== m2aPhaseOf(pr.procState)) {
     clearM2aProcMsg();
@@ -1685,6 +1690,57 @@ $('btnM2aRestart').onclick = function () {
     claudeSig = '';
     refreshBridge();
   }).catch(function (e) { setM2aProcMsg('<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'); });
+};
+$('btnM2aRotate').onclick = function () {
+  // Đổi key Muse2API — 1 click khép kín phía server (endpoint
+  // /api/muse2api/rotate-key): sinh key mới -> ghi .env -> khớp config
+  // demo -> khởi động lại dịch vụ -> kiểm chứng. Ở client chỉ: cảnh
+  // báo trước, khoá nút, hiện các bước tiến trình trong m2aProcMsg
+  // (dòng trạng thái DUY NHẤT của khối trong suốt lượt — renderM2aProc
+  // không tự xoá khi m2aRotating), rồi ghi kết quả cuối đúng 1 dòng.
+  if (m2aRotating) return;
+  var okGo = confirm('Đổi API key Muse2API?\n\n' +
+    '• Key CŨ sẽ hết hiệu lực NGAY khi đổi.\n' +
+    '• Trang quản trị Muse2API sẽ cần đăng nhập lại bằng key mới (dán 1 lần).\n' +
+    '• Job chat đang chạy dở có thể lỗi 1 lượt.\n\n' +
+    'Demo sẽ tự sinh key mới, ghi vào file .env của Muse2API, khởi động lại dịch vụ và kiểm chứng — bạn không cần làm gì thêm.');
+  if (!okGo) return;
+  m2aRotating = true;
+  var btn = $('btnM2aRotate');
+  if (btn) btn.disabled = true;
+  clearM2aProcMsg(); // dọn thông điệp cũ ngay khi bắt đầu
+  var stepTimers = [];
+  function rotateDone(html) {
+    stepTimers.forEach(function (t) { clearTimeout(t); });
+    stepTimers = [];
+    m2aRotating = false;
+    if (btn) btn.disabled = false;
+    setM2aProcMsg(html);
+    reloadMuse2apiCfg();
+    claudeSig = '';
+    refreshBridge();
+  }
+  setM2aProcMsg('<span class="muted">🔑 Đang sinh key mới và ghi vào file .env của Muse2API…</span>');
+  stepTimers.push(setTimeout(function () {
+    if (m2aRotating) setM2aProcMsg('<span class="muted">↻ Đang khởi động lại dịch vụ Muse2API để nó nạp key mới…</span>');
+  }, 1800));
+  stepTimers.push(setTimeout(function () {
+    if (m2aRotating) setM2aProcMsg('<span class="muted">🔍 Đang kiểm chứng key mới với Muse2API…</span>');
+  }, 4500));
+  post('/api/muse2api/rotate-key', {}).then(function (r) {
+    if (!r) { rotateDone('<span class="no">✘ Không nhận được kết quả đổi key từ server demo.</span>'); return; }
+    if (r.needsManualRestart) {
+      rotateDone('<span class="no">⚠ ' + esc(r.message || 'Đã ghi key mới — hãy khởi động lại dịch vụ Muse2API trong Studio để nó nạp key mới.') + '</span>');
+    } else if (r.ok && r.state === 'ok') {
+      rotateDone('<span class="ok">✔ ' + esc(r.message || 'Đã đổi key Muse2API xong và kiểm chứng OK.') + '</span>');
+    } else if (r.ok && r.state === 'pending') {
+      rotateDone('<span class="muted">⏳ ' + esc(r.message || 'Đã đổi key — đang chờ Muse2API mở cổng, kiểm tra lại sau ít giây.') + '</span>');
+    } else if (r.ok) {
+      rotateDone('<span class="muted">' + esc(r.message || 'Đã đổi key trong demo.') + '</span>');
+    } else {
+      rotateDone('<span class="no">✘ ' + esc(r.message || 'Không đổi được key Muse2API') + '</span>');
+    }
+  }).catch(function (e) { rotateDone('<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'); });
 };
 $('btnM2aAdmin').onclick = function () {
   var base = (lastBridgeStatus && lastBridgeStatus.base) || 'http://localhost:18610';

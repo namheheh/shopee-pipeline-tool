@@ -200,6 +200,42 @@ key) và báo rõ: **đã kết nối** / **không gọi được** / **key bị
 máy của bạn; giao diện **không bao giờ hiện lại nguyên văn key** (chỉ hiện
 trạng thái + vài ký tự che).
 
+### Đổi key Muse2API (nút 🔑 Đổi key Muse2API)
+
+Từ bản 2026.12.10-11, việc đổi API key của Muse2API làm **ngay trong
+demo** — không cần tự mở file `.env`, không cần đối chiếu key giữa hai
+bên bằng tay như trước. Trong popup Chat Muse → tab **🧰 Công cụ**,
+khối **🔌 Muse2API**, bấm nút **🔑 Đổi key Muse2API** và xác nhận.
+Demo tự làm khép kín toàn bộ:
+
+1. Tự sinh key mới ngẫu nhiên (dạng `m2a_…`).
+2. Ghi key mới vào file `.env` của Muse2API (chỉ sửa dòng
+   `MUSE2API_KEY`, giữ nguyên các dòng khác) và khớp luôn key trong
+   cấu hình của demo — hai bên không bao giờ lệch nhau nữa.
+3. Tự khởi động lại dịch vụ Muse2API để nó nạp key mới (chỉ khi dịch
+   vụ do demo quản). Nếu dịch vụ đang chạy là bản **bạn tự mở** (demo
+   không quản), demo **không** tắt tiến trình đó — dòng trạng thái sẽ
+   nhắc bạn bấm "Chạy lại dịch vụ" trong cửa sổ Studio Muse2API (hoặc
+   tắt hẳn Studio để demo tự quản) để nó nạp key mới từ `.env`.
+4. Tự kiểm chứng bằng chính key mới (`/healthz` + `/v1/models`) rồi
+   báo kết quả ngay trong khối: xong là chat dùng được luôn.
+
+Lưu ý sau khi đổi key:
+
+- Key cũ **hết hiệu lực ngay**. Trang quản trị Muse2API (mở bằng nút
+  🌐) sẽ **cần đăng nhập lại bằng key mới 1 lần**: key mới xem ở đâu?
+  Trong demo, mở **⚙ Cài đặt nâng cao** — dòng trạng thái dưới ô key
+  hiện key dạng che để đối chiếu; còn để LẤY key đầy đủ thì xem dòng
+  `MUSE2API_KEY=` trong file `.env` trong thư mục Muse2API, hoặc
+  dùng nút hiện key ngay trong trang quản trị sau khi đăng nhập. Giao
+  diện demo **không bao giờ hiện nguyên văn key** (chỉ dạng che) và
+  key **không** bị ghi vào nhật ký `state/muse2api.log`.
+- Job chat đang chạy dở lúc đổi key có thể lỗi 1 lượt — gửi lại là
+  được.
+- Nếu Muse2API **chưa cài** trên máy, nút này vẫn đổi được key phía
+  demo; khi Muse2API được cài/chạy lần tới, demo tự ghi key đó vào
+  `.env` của nó như thường lệ.
+
 ### Mở popup + trạng thái kết nối
 
 - **Nút nổi `🤖 Chat Muse`** nằm cố định ở **góc dưới-phải** mọi trang của demo. Trên nút có
