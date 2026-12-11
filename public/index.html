@@ -359,15 +359,11 @@
     <div class="claude-scroll">
       <div class="tpl-block" style="margin-top:0">
         <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">💬 Hỏi xin từ khóa</div>
-        <div class="preset-row" style="margin-top:0; margin-bottom:8px">
-          <button type="button" data-preset="household">✨ Xin 30 từ khoá Gia dụng SG</button>
-          <button type="button" data-preset="electrical">⚡ Xin 30 từ khoá Thiết bị điện SG</button>
-          <button type="button" data-preset="beauty">💄 Xin 30 từ khoá Mỹ phẩm SG</button>
-          <button type="button" data-preset="mombaby">👶 Xin 30 từ khoá Mẹ &amp; Bé SG</button>
+        <div class="preset-row" id="kwPresetRow" style="margin-top:0; margin-bottom:8px; display:none">
           <span id="kwCustomPresets" style="display:contents"></span>
         </div>
         <div class="dd-row">
-          <input id="kwAskInput" placeholder="Hoặc tự gõ câu hỏi xin từ khóa…" style="flex:1; min-width:150px">
+          <textarea id="kwAskInput" rows="2" placeholder="Gõ câu hỏi xin từ khóa… (Enter để gửi, Shift+Enter để xuống dòng)" style="flex:1; min-width:150px"></textarea>
           <button class="btn-run btn-small" id="btnKwAsk" type="button">Gửi</button>
         </div>
         <div class="muted" id="kwAskMsg" style="min-height:16px; margin-top:6px"></div>
@@ -375,9 +371,9 @@
       <div id="claudeKwList" style="margin-top:12px"><div class="empty-note">Chưa có từ khóa nào — hỏi xin ở khung trên hoặc dùng Đào sâu.</div></div>
       <div class="tpl-block">
         <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">🔍 Đào sâu từ khóa</div>
-        <div class="muted" style="margin-bottom:8px">Mở rộng 1 từ khóa gốc thành list liên quan/long-tail. List do Muse gợi ý — <b>không phải lượt tìm kiếm thật của Shopee</b>.</div>
+        <div class="muted" style="margin-bottom:8px">Mỗi dòng 1 từ khóa gốc — đào sâu từng từ thành list liên quan/long-tail, mỗi từ ra 1 khối riêng. List do Muse gợi ý — <b>không phải lượt tìm kiếm thật của Shopee</b>.</div>
         <div class="dd-row">
-          <input id="ddSeed" placeholder="Từ khóa gốc — VD: steam mop" style="flex:1; min-width:150px">
+          <textarea id="ddSeed" rows="2" placeholder="Từ khóa gốc — mỗi dòng 1 từ, VD: steam mop" style="flex:1; min-width:150px"></textarea>
           <input id="ddCount" type="number" min="5" max="100" step="1" value="30" title="Số lượng từ khóa mong muốn" style="width:84px">
           <button class="btn-run btn-small" id="btnDeepdive" type="button">🔍 Đào sâu</button>
         </div>
@@ -617,7 +613,11 @@ var CLUSTER_HTML =
         '<option value="150">Trang 1</option><option value="600">Trang 3</option><option value="1200">Trang 5</option>' +
         '<option value="3000">Trang 10</option><option value="max">Tối đa</option>' +
       '</select>' +
-      '<label style="margin-top:12px">Từ khóa (mỗi dòng 1 từ khóa, tối đa 20)</label>' +
+      '<div style="display:flex; align-items:baseline; gap:8px; margin-top:12px">' +
+        '<label style="margin:0">Từ khóa (mỗi dòng 1 từ khóa, tối đa 20)</label>' +
+        '<span class="muted f-kw-count">0/20 từ khóa</span>' +
+        '<button type="button" class="mini-link f-kw-clear" title="Xóa hết từ khóa trong ô này">✕ Xóa hết</button>' +
+      '</div>' +
       '<textarea class="f-keywords" rows="3" placeholder="mỗi dòng 1 từ khóa"></textarea>' +
     '</div>' +
   '</div>' +
@@ -679,7 +679,18 @@ function clusterByTid(tid) {
 function lsRead() {
   try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch (e) { return {}; }
 }
+// Đếm từ khóa trong ô của 1 Luồng (dòng không rỗng) + hiện "X/20 từ khóa"
+// cạnh nhãn ô (bản 2026.12.10-15). Quá 20 vẫn hiện đúng số thật.
+function kwLineCount(text) {
+  return String(text || '').split('\n').filter(function (s) { return s.trim(); }).length;
+}
+function updateKwCount(c) {
+  if (c && c.els && c.els.kwCount && c.els.keywords) {
+    c.els.kwCount.textContent = kwLineCount(c.els.keywords.value) + '/20 từ khóa';
+  }
+}
 function persistSettings(c) {
+  updateKwCount(c);
   try {
     var all = lsRead();
     all[c.tid || c.key] = {
@@ -704,6 +715,7 @@ function applySettings(c) {
     if (s.checkConcurrency) c.els.checkConcurrency.value = clampConc(s.checkConcurrency);
     if (s.crawlConcurrency) c.els.crawlConcurrency.value = clampCrawlConc(s.crawlConcurrency);
   } catch (e) {}
+  updateKwCount(c);
 }
 
 function renderCookieStatus(c, meta) {
@@ -743,6 +755,8 @@ function buildCluster(meta) {
       ckResult: q('.f-ck-result'),
       maxProducts: q('.f-maxProducts'),
       keywords: q('.f-keywords'),
+      kwCount: q('.f-kw-count'),
+      kwClear: q('.f-kw-clear'),
       minSold: q('.f-minSold'),
       minCommission: q('.f-minCommission'),
       productType: q('.f-productType'),
@@ -776,6 +790,15 @@ function buildCluster(meta) {
     c.els[k].addEventListener('input', function () { persistSettings(c); });
     c.els[k].addEventListener('change', function () { persistSettings(c); });
   });
+  // Nút xóa hết từ khóa trong ô của Luồng (bản 2026.12.10-15): xóa +
+  // lưu bền ngay (persistSettings ghi localStorage + cập nhật số đếm).
+  if (c.els.kwClear) c.els.kwClear.onclick = function () {
+    if (!c.els.keywords.value) return;
+    c.els.keywords.value = '';
+    persistSettings(c);
+    c.els.keywords.focus();
+  };
+  updateKwCount(c);
 
   c.els.del.onclick = function () {
     if (clusterList.length <= 1) return;
@@ -1990,30 +2013,50 @@ function updateKwAskStatus(st, hist) {
   }
 }
 
-// Trạng thái job ĐÀO SÂU: chỉ chốt khi xong/lỗi (dòng chờ đã hiện lúc
-// bấm nút). Khối đào sâu nằm PHÍA TRÊN form Đào sâu (dưới khung hỏi).
+// Trạng thái các job ĐÀO SÂU đang theo dõi (bản 2026.12.10-15: nhiều từ
+// gốc = nhiều job): chốt dòng ddMsg khi TẤT CẢ đã xong/lỗi — 1 từ lỗi
+// không hủy các từ còn lại, báo rõ từ nào không ra khối. Khối đào sâu
+// nằm PHÍA TRÊN form Đào sâu (dưới khung hỏi).
 function updateDdStatus(st, hist) {
-  if (!ddJobId) return;
+  if (!ddJobs.length) return;
   var dmEl = $('ddMsg');
   if (!dmEl) return;
-  var dj = claudeJobStatus(st, ddJobId);
-  var he = bridgeHistEntry(hist, ddJobId);
-  if ((dj && dj.status === 'error') || (he && he.ok === false)) {
-    var errTxt = (dj && dj.error) || (he && he.text) || 'không rõ';
-    dmEl.innerHTML = '<span class="no">✘ Đào sâu lỗi: ' + esc(trunc(String(errTxt).replace(/^⚠\s*/, ''), 140)) + '</span>';
-    ddJobId = null;
+  var settled = 0, totalKw = 0, okSeeds = 0, badSeeds = [];
+  ddJobs.forEach(function (dj) {
+    var job = claudeJobStatus(st, dj.jobId);
+    var he = bridgeHistEntry(hist, dj.jobId);
+    if ((job && job.status === 'error') || (he && he.ok === false)) {
+      settled++; badSeeds.push(dj.seed); return;
+    }
+    if ((job && job.status === 'done') || he) {
+      settled++;
+      var n = he ? (he.keywords || []).length : (job.keywordCount || 0);
+      if (n > 0) { okSeeds++; totalKw += n; } else badSeeds.push(dj.seed);
+    }
+  });
+  if (settled < ddJobs.length) {
+    dmEl.innerHTML = '<span class="muted">⏳ Đang đào sâu ' + settled + '/' + ddJobs.length +
+      ' từ khóa gốc — khối từ khóa hiện ở phía trên khi từng từ xong.</span>';
     return;
   }
-  if ((dj && dj.status === 'done') || he) {
-    var n = he ? (he.keywords || []).length : (dj.keywordCount || 0);
-    if (n > 0 && !(claudeKwByJob[ddJobId] || []).length) renderClaudeKeywords(st, hist);
-    if (n > 0 && (claudeKwByJob[ddJobId] || []).length) {
-      dmEl.innerHTML = '<span class="ok">✔ Đào sâu xong — ' + n + ' từ khóa, khối từ khóa ở phía trên.</span>';
-    } else {
-      dmEl.innerHTML = '<span class="no">⚠ Muse đã trả lời nhưng không tách được từ khóa nào — xem câu trả lời ở tab Chat, hoặc đào sâu lại.</span>';
-    }
-    ddJobId = null;
+  var needRender = ddJobs.some(function (dj) {
+    var he = bridgeHistEntry(hist, dj.jobId);
+    return he && (he.keywords || []).length && !(claudeKwByJob[dj.jobId] || []).length;
+  });
+  if (needRender) renderClaudeKeywords(st, hist);
+  if (okSeeds && !badSeeds.length) {
+    dmEl.innerHTML = '<span class="ok">✔ Đào sâu xong ' +
+      (ddJobs.length === 1 ? '' : ddJobs.length + ' từ khóa gốc, ') +
+      totalKw + ' từ khóa — khối từ khóa ở phía trên.</span>';
+  } else if (okSeeds) {
+    dmEl.innerHTML = '<span class="ok">✔ Đào sâu xong ' + okSeeds + '/' + ddJobs.length +
+      ' từ khóa gốc (' + totalKw + ' từ khóa, khối ở phía trên).</span> ' +
+      '<span class="no">Không ra khối: ' + esc(badSeeds.join(', ')) + ' — xem ở tab Chat hoặc đào sâu lại.</span>';
+  } else {
+    dmEl.innerHTML = '<span class="no">⚠ Đào sâu không tách được từ khóa nào (' +
+      esc(badSeeds.join(', ')) + ') — xem câu trả lời ở tab Chat, hoặc đào sâu lại.</span>';
   }
+  ddJobs = [];
 }
 
 // Tab 💬 Chat: CHỈ bong bóng hội thoại. Khối từ khóa đầy đủ (chip + chọn
@@ -2075,10 +2118,15 @@ function renderClaudeKeywords(st, hist) {
     if (h.role === 'user') return;
     var kws = h.keywords || [];
     if (h.jobId && kws.length) claudeKwByJob[h.jobId] = kws;
-    if (!kws.length || h.ok === false) return;
+    if (!kws.length || h.ok === false || h.kwDeleted) return;
     var t = h.at ? new Date(h.at).toLocaleTimeString('vi-VN') : '';
     var src = (h.jobId && promptByJob[h.jobId])
       ? '<div class="muted" style="margin-bottom:4px">Từ câu hỏi: ' + esc(trunc(promptByJob[h.jobId], 90)) + ' · ' + esc(t) + '</div>'
+      : '';
+    // Nút xóa khối (bản 2026.12.10-15) — xóa bền phía server qua cờ
+    // kwDeleted trên mục lịch sử, bong bóng chat giữ nguyên.
+    var delBtn = h.jobId
+      ? '<div style="float:right"><button type="button" class="mini-link" data-kw-del="' + esc(h.jobId) + '" title="Xóa khối từ khóa này cho gọn">✕ Xóa khối</button></div>'
       : '';
     if (h.type === 'deepdive' && h.groups && h.groups.length) {
       var ddGroups = h.groups.map(function (g, gi) {
@@ -2090,7 +2138,7 @@ function renderClaudeKeywords(st, hist) {
             return '<label class="chip hot-chip"><input type="checkbox" class="dd-kw" value="' + esc(k) + '" checked><span>' + esc(k) + '</span></label>';
           }).join('') + '</div></div>';
       }).join('');
-      blocks.push('<div class="kw-block dd-block">' + src +
+      blocks.push('<div class="kw-block dd-block">' + delBtn + src +
         '<div class="kw-title">🔍 Đào sâu "' + esc(h.seed || '') + '" — ' +
         kws.length + ' từ khóa trong ' + h.groups.length + ' nhóm · Đã chọn: <span class="dd-sel-count">' + kws.length + '</span></div>' +
         ddGroups +
@@ -2100,7 +2148,7 @@ function renderClaudeKeywords(st, hist) {
         '<div class="kw-push-msg"></div></div>');
       return;
     }
-    blocks.push('<div class="kw-block">' + src +
+    blocks.push('<div class="kw-block">' + delBtn + src +
       '<div class="kw-title">🔑 Đã trích được ' + kws.length + ' từ khóa từ câu trả lời này:</div>' +
       '<div class="chips">' + kws.map(function (k) { return '<span class="chip">' + esc(k) + '</span>'; }).join('') + '</div>' +
       '<div class="kw-ctrls"><span class="muted">Đẩy sang:</span>' +
@@ -2136,33 +2184,66 @@ $('claudeKwList').addEventListener('click', function (ev) {
   }
 });
 
+// Bấm "✕ Xóa khối" trong 1 khối từ khóa (bản 2026.12.10-15): server gắn
+// cờ kwDeleted lên mục lịch sử của job + lưu bền; giao diện nạp lại danh
+// sách khối. Lịch sử chat không bị đụng.
+$('claudeKwList').addEventListener('click', function (ev) {
+  var btn = ev.target && ev.target.closest ? ev.target.closest('[data-kw-del]') : null;
+  if (!btn) return;
+  var jobId = btn.getAttribute('data-kw-del');
+  btn.disabled = true;
+  post('/api/muse-bridge/kw-block-delete', { jobId: jobId }).then(function () {
+    delete claudeKwByJob[jobId];
+    claudeSig = '';
+    refreshBridge();
+  }).catch(function () { btn.disabled = false; });
+});
+
 // ---- ĐÀO SÂU TỪ KHÓA ----
 // Bấm "Đào sâu" -> enqueue job {type:'deepdive', seed, count} — server tự
 // dựng prompt tiếng Anh cố định + gắn metadata seed; kết quả về được
 // server parse thành NHÓM (xem renderBridge) và hiện ngay trong khung chat.
+// Bấm "Đào sâu" -> mỗi dòng trong ô Từ khóa gốc là 1 từ gốc (bản
+// 2026.12.10-15: nhập nhiều từ), enqueue 1 job {type:'deepdive', seed,
+// count} cho TỪNG từ — server tự dựng prompt + parse nhóm; mỗi từ gốc ra
+// 1 khối riêng. Tối đa 20 từ gốc mỗi lần bấm.
 $('btnDeepdive').onclick = function () {
-  var seed = $('ddSeed').value.trim();
-  if (!seed) { $('ddMsg').innerHTML = '<span class="no">✘ Chưa nhập từ khóa gốc.</span>'; $('ddSeed').focus(); return; }
+  var seeds = $('ddSeed').value.split('\n').map(function (s) { return s.trim(); })
+    .filter(function (s) { return s; });
+  if (!seeds.length) { $('ddMsg').innerHTML = '<span class="no">✘ Chưa nhập từ khóa gốc.</span>'; $('ddSeed').focus(); return; }
+  var over = seeds.length > 20;
+  if (over) seeds = seeds.slice(0, 20);
   var n = Math.floor(Number($('ddCount').value) || 30);
   if (!isFinite(n) || n <= 0) n = 30;
   n = Math.max(5, Math.min(100, n));
   $('ddCount').value = n;
-  $('ddMsg').innerHTML = '<span class="muted">Đang xếp job đào sâu "' + esc(seed) + '" vào hàng đợi…</span>';
-  post('/api/muse-bridge/enqueue', { type: 'deepdive', seed: seed, count: n }).then(function (r) {
-    if (r && !r.ok) { $('ddMsg').innerHTML = '<span class="no">✘ ' + esc(r.error || 'Không xếp job đào sâu được') + '</span>'; return; }
-    if (r && r.jobId) ddJobId = r.jobId;
-    if (r && r.apiState && r.apiState !== 'ok') {
-      $('ddMsg').innerHTML = '<span class="no">⚠ Đã xếp job đào sâu "' + esc(seed) + '" vào hàng đợi, NHƯNG chưa kết nối được Muse2API — job sẽ CHỜ tới khi kết nối xong (demo tự chạy Muse2API ngầm; xem trạng thái ở tab 🧰 Công cụ).</span>';
-      claudeSig = '';
-      refreshBridge();
+  var label = seeds.length === 1 ? '"' + esc(seeds[0]) + '"' : seeds.length + ' từ khóa gốc';
+  $('ddMsg').innerHTML = '<span class="muted">Đang xếp job đào sâu ' + label + ' vào hàng đợi…' +
+    (over ? ' (chỉ lấy 20 từ đầu tiên)' : '') + '</span>';
+  var chain = Promise.resolve();
+  var enqErrors = [];
+  seeds.forEach(function (seed) {
+    chain = chain.then(function () {
+      return post('/api/muse-bridge/enqueue', { type: 'deepdive', seed: seed, count: n }).then(function (r) {
+        if (r && r.jobId) ddJobs.push({ jobId: r.jobId, seed: seed });
+        else enqErrors.push(seed);
+        if (r && r.apiState && r.apiState !== 'ok') enqErrors.push(seed + ' (chưa kết nối Muse2API — job sẽ chờ)');
+      }).catch(function () { enqErrors.push(seed); });
+    });
+  });
+  chain.then(function () {
+    if (!ddJobs.length) {
+      $('ddMsg').innerHTML = '<span class="no">✘ Không xếp được job đào sâu nào' +
+        (enqErrors.length ? ' (' + esc(enqErrors.join(', ')) + ')' : '') + '.</span>';
       return;
     }
-    $('ddMsg').innerHTML = '<span class="muted">⏳ Đang đào sâu "' + esc(seed) + '" — kết quả sẽ hiện ngay tại tab này (khối từ khóa phía trên) khi Muse trả lời xong.</span>';
+    $('ddMsg').innerHTML = '<span class="muted">⏳ Đang đào sâu ' + label +
+      ' — mỗi từ gốc ra 1 khối từ khóa ở phía trên khi Muse trả lời xong.' +
+      (over ? ' (chỉ lấy 20 từ đầu tiên)' : '') + '</span>';
     claudeSig = '';
     refreshBridge();
-  }).catch(function (e) { $('ddMsg').innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'; });
+  });
 };
-$('ddSeed').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('btnDeepdive').click(); } });
 
 // Cập nhật số "Đã chọn" + nhãn nút Đẩy trong 1 khối kết quả đào sâu
 function ddUpdateCounts(block) {
@@ -2235,7 +2316,7 @@ $('claudeInput').addEventListener('keydown', function (e) {
 // (renderBridge cập nhật theo kwAskJobId), khối từ khóa trích xong hiện
 // ngay bên dưới như khi hỏi từ tab Chat.
 var kwAskJobId = null;
-var ddJobId = null; // job đào sâu đang theo dõi để chốt dòng trạng thái ddMsg khi xong
+var ddJobs = []; // các job đào sâu đang theo dõi [{jobId, seed}] để chốt dòng trạng thái ddMsg khi xong hết
 function kwEnqueue(prompt) {
   var km = $('kwAskMsg');
   if (km) km.innerHTML = '<span class="muted">⏳ Đang xếp vào hàng đợi…</span>';
@@ -2252,7 +2333,7 @@ function kwAskFromInput() {
 }
 $('btnKwAsk').onclick = kwAskFromInput;
 $('kwAskInput').addEventListener('keydown', function (e) {
-  if (e.key === 'Enter') { e.preventDefault(); kwAskFromInput(); }
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); kwAskFromInput(); }
 });
 $('kwCustomPresets').addEventListener('click', function (ev) {
   var el = ev.target;
@@ -2299,11 +2380,15 @@ function renderTemplates(templates) {
   }).join('');
   // Cùng danh sách mẫu, render bản CHỈ-BẤM-GỬI vào khung hỏi của tab
   // 🔑 Từ khóa (bản 2026.12.10-12) — sửa/xoá mẫu vẫn làm ở tab Công cụ.
+  // Từ bản -15 khung hỏi tab Từ khóa KHÔNG còn 4 chip gợi ý sẵn, nên
+  // hàng chip chỉ hiện khi người dùng có mẫu tự thêm.
   var kwBox = $('kwCustomPresets');
   if (kwBox) {
     kwBox.innerHTML = templates.map(function (x) {
       return '<button type="button" data-tpl-run="' + esc(x.id) + '" title="' + esc(x.prompt) + '">' + esc(x.label) + '</button>';
     }).join('');
+    var kwRow = $('kwPresetRow');
+    if (kwRow) kwRow.style.display = templates.length ? '' : 'none';
   }
 }
 

@@ -289,9 +289,11 @@ trong trang quản trị Muse2API.
     Khi chưa kết nối được Muse2API, đầu tab hiện **dòng cảnh báo đỏ** — prompt
     gửi lúc này **vẫn được xếp hàng đợi** (không bị nuốt mất) và sẽ tự chạy
     khi kết nối xong; lúc bấm Gửi cũng có hộp cảnh báo rõ điều này.
-  - **🔑 Từ khóa**: khung **Hỏi xin từ khóa** ở trên (chip mẫu + ô gõ tự do), ngay bên dưới là
-    **các khối từ khóa** (khối mới nhất lên đầu) kèm chọn Luồng đích + nút Đẩy, rồi mới tới form
-    **Đào sâu từ khóa**. Hỏi từ tab này (chip/gõ tự do/Đào sâu) thì khối từ khóa hiện **ngay tại
+  - **🔑 Từ khóa**: khung **Hỏi xin từ khóa** ở trên (ô gõ nhiều dòng — Enter gửi,
+    Shift+Enter xuống dòng — kèm chip mẫu tự thêm nếu có), ngay bên dưới là
+    **các khối từ khóa** (khối mới nhất lên đầu, mỗi khối có nút **✕ Xóa khối**
+    để dọn cho gọn) kèm chọn Luồng đích + nút Đẩy, rồi mới tới form
+    **Đào sâu từ khóa**. Hỏi từ tab này (gõ tự do/Đào sâu) thì khối từ khóa hiện **ngay tại
     tab này** khi Muse trả lời xong.
     Khi có khối từ khóa mới về mà bạn đang ở tab khác, tab này hiện **huy hiệu đỏ ghi số khối mới**.
   - **🧰 Công cụ**: khối **🔌 Muse2API** — dòng trạng thái tiến trình (demo
@@ -372,8 +374,10 @@ trong trang quản trị Muse2API.
 ### Đào sâu từ khóa
 
 Form **🔍 Đào sâu từ khóa** nằm ở đầu tab **🔑 Từ khóa** trong popup: nhập
-**1 từ khóa gốc** (vd `steam mop`) + **số lượng mong muốn** (mặc định 30) →
-bấm **🔍 Đào sâu**.
+**từ khóa gốc** (vd `steam mop`; **nhiều từ thì mỗi dòng 1 từ**, tối đa 20 từ
+mỗi lần bấm) + **số lượng mong muốn cho mỗi từ gốc** (mặc định 30) →
+bấm **🔍 Đào sâu**. Demo đào sâu **từng từ gốc một**, mỗi từ ra **1 khối riêng**;
+1 từ lỗi/không ra khối không làm hỏng các từ còn lại.
 
 - Demo gửi cho Muse một prompt cố định yêu cầu mở rộng từ khóa gốc thành
   các từ khóa **liên quan / long-tail** mà người mua thật hay tìm, **xếp theo
@@ -566,7 +570,7 @@ Format response thật của API **đã được kiểm chứng** bằng file re
 
 ## Cách dùng chung
 
-- **Từ khóa:** mỗi dòng 1 từ khóa, tối đa 20 từ khóa/lượt — hệ thống gộp kết quả và khử trùng theo link sản phẩm.
+- **Từ khóa:** mỗi dòng 1 từ khóa, tối đa 20 từ khóa/lượt — hệ thống gộp kết quả và khử trùng theo link sản phẩm. Cạnh nhãn ô từ khóa của mỗi luồng có **số đếm X/20** cập nhật trực tiếp và nút **✕ Xóa hết** để dọn ô.
 - **Ngưỡng lọc** (trong trang từng luồng), cả 3 điều kiện phải thỏa cùng lúc (logic AND), theo đúng thứ tự:
   1. `historical_sold` ≥ mức đã bán tối thiểu
   2. `commission_amount` ≥ mức hoa hồng tối thiểu (SGD) — tự tính = giá × % hoa hồng của shop (`seller_commission_rate`) / 100, tức hoa hồng thực nhận (xem bảng ánh xạ ở trên)

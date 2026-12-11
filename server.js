@@ -3894,6 +3894,22 @@ var server = http.createServer(async function (req, res) {
       return sendJson(res, 200, { ok: true });
     }
 
+    // Xóa 1 KHỐI TỪ KHÓA ở tab Từ khóa (bản 2026.12.10-15): khối được
+    // dựng từ mục lịch sử của job đó, nên chỉ gắn cờ kwDeleted lên mục
+    // lịch sử — bong bóng chat giữ nguyên, giao diện bỏ qua khối đã xóa.
+    // Lưu bền trong state bridge (atomic) nên F5/khởi động lại không hiện lại.
+    if (req.method === 'POST' && p === '/api/muse-bridge/kw-block-delete') {
+      var kdb = await readBody(req);
+      var delJobId = typeof kdb.jobId === 'string' ? kdb.jobId : '';
+      if (!delJobId) return sendJson(res, 400, { ok: false, error: 'Thiếu jobId của khối cần xóa.' });
+      var found = false;
+      bridge.history.forEach(function (h) {
+        if (h.role === 'assistant' && h.jobId === delJobId) { h.kwDeleted = true; found = true; }
+      });
+      if (found) saveBridge();
+      return sendJson(res, 200, { ok: true, found: found });
+    }
+
     // Trạng thái TẤT CẢ luồng + cảnh báo key dùng chung (banner toàn trang)
     if (req.method === 'GET' && p === '/api/state') {
       return sendJson(res, 200, {
