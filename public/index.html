@@ -155,7 +155,7 @@
   #chatFab .fab-dot.off { background: #ff5147; }
   #chatFab .fab-badge { display: none; background: #ee4d2d; color: #fff; border-radius: 999px; font-size: 11.5px; font-weight: 800; padding: 1px 7px; }
   #chatFab .fab-badge.show { display: inline-block; }
-  #claudePanel { position: fixed; right: 18px; bottom: 76px; z-index: 201; width: 400px; max-width: 94vw; height: 600px; max-height: 82vh; display: none; flex-direction: column; background: #1d232e; border: 1px solid #3a4557; border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.62), 0 4px 14px rgba(0,0,0,.45); overflow: hidden; }
+  #claudePanel { position: fixed; right: 18px; bottom: 76px; z-index: 201; width: 470px; max-width: 94vw; height: 620px; max-height: 84vh; display: none; flex-direction: column; background: #1d232e; border: 1px solid #3a4557; border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.62), 0 4px 14px rgba(0,0,0,.45); overflow: hidden; }
   #claudePanel.open { display: flex; }
   #claudePanel.large { width: 720px; max-width: 94vw; height: 88vh; max-height: 88vh; }
   .claude-panel-head { flex: none; padding: 10px 12px; border-bottom: 1px solid #2d3646; background: #232b38; }
@@ -171,9 +171,9 @@
   #claudeQueue { font-size: 11.5px; color: #77828f; margin-bottom: 8px; }
   #claudePanel .chat-box { max-height: none; overflow: visible; border: 0; background: transparent; padding: 0; margin-top: 0; gap: 8px; }
   #claudePanel .chat-box .empty { color: #77828f; font-size: 12.5px; line-height: 1.6; text-align: center; padding: 28px 16px; }
-  /* Thanh tab con trong popup chat: 💬 Chat | 🔑 Từ khóa | 🧰 Công cụ */
+  /* Thanh tab con trong popup chat: 💬 Chat | 🔑 Từ khóa | ⚡ Tự động | 🧰 Công cụ */
   .claude-subtabs { flex: none; display: flex; gap: 6px; padding: 8px 12px; background: #232b38; border-bottom: 1px solid #2d3646; }
-  .csub-btn { background: #1a2029; color: #aeb8c4; border: 1px solid #2d3646; border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .csub-btn { flex: 1; justify-content: center; white-space: nowrap; background: #1a2029; color: #aeb8c4; border: 1px solid #2d3646; border-radius: 999px; padding: 6px 6px; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
   .csub-btn:hover { color: #e8ebef; }
   .csub-btn.active { color: #ff7a59; background: #26303f; border-color: #3a4557; }
   .csub-badge { display: none; background: #d92d20; color: #fff; border-radius: 999px; font-size: 11px; font-weight: 800; padding: 0 6px; min-width: 18px; text-align: center; }
@@ -363,7 +363,7 @@
         <div class="preset-row" id="kwPresetRow" style="margin-top:0; margin-bottom:8px; display:none">
           <span id="kwCustomPresets" style="display:contents"></span>
         </div>
-        <div class="dd-row">
+        <div class="dd-row" style="align-items:stretch">
           <textarea id="kwAskInput" rows="2" placeholder="Gõ câu hỏi xin từ khóa… (Enter để gửi, Shift+Enter để xuống dòng)" style="flex:1; min-width:150px"></textarea>
           <button class="btn-run btn-small" id="btnKwAsk" type="button">Gửi</button>
         </div>
@@ -373,10 +373,11 @@
       <div class="tpl-block">
         <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">🔍 Đào sâu từ khóa</div>
         <div class="muted" style="margin-bottom:8px">Mỗi dòng 1 từ khóa gốc — đào sâu từng từ thành list liên quan/long-tail, mỗi từ ra 1 khối riêng. List do Muse gợi ý — <b>không phải lượt tìm kiếm thật của Shopee</b>.</div>
-        <div class="dd-row">
-          <textarea id="ddSeed" rows="2" placeholder="Từ khóa gốc — mỗi dòng 1 từ, VD: steam mop" style="flex:1; min-width:150px"></textarea>
-          <input id="ddCount" type="number" min="5" max="100" step="1" value="30" title="Số lượng từ khóa mong muốn" style="width:84px">
-          <button class="btn-run btn-small" id="btnDeepdive" type="button">🔍 Đào sâu</button>
+        <textarea id="ddSeed" rows="3" placeholder="Từ khóa gốc — mỗi dòng 1 từ, VD: steam mop" style="width:100%"></textarea>
+        <div class="dd-row" style="margin-top:8px">
+          <label style="font-size:12.5px; color:#aeb8c4">Số từ mỗi gốc
+            <input id="ddCount" type="number" min="5" max="100" step="1" value="30" title="Số lượng từ khóa mong muốn cho mỗi từ gốc" style="width:84px; margin-left:6px"></label>
+          <button class="btn-run btn-small" id="btnDeepdive" type="button" style="flex:1">🔍 Đào sâu</button>
         </div>
         <div class="muted" id="ddMsg" style="min-height:16px; margin-top:6px"></div>
       </div>
