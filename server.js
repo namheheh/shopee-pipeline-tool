@@ -279,6 +279,7 @@ function makeThread(cfgTh) {
     state: emptyState(),
     running: false,
     stopRequested: false,
+    abortCtrls: new Set(), // request cào/check đang bay của luồng — nút Dừng hủy ngay tại đây
     dead: false
   };
 }
@@ -643,8 +644,19 @@ function threadCookies(t) {
 
 // Gọi POST /api/partner/search-products 1 lần. Trả { httpStatus, data, rawText }
 // hoặc ném lỗi mạng/timeout (AbortError) để nơi gọi phân loại.
-async function callSearchProducts(apiKey, payload, timeoutMs) {
+// Nút Dừng phải dừng NGAY: hủy mọi request cào/check đang bay của luồng
+// (trước đây chỉ ngừng phóng việc mới và CHỜ request đang bay xong —
+// cào song song 10 từ khóa Trang 5 thì mỗi request vài phút, bấm dừng
+// trông như không có tác dụng). Từ khóa/link bị hủy KHÔNG ghi lỗi,
+// không ghi sổ — Chạy tiếp sẽ làm lại đúng phần chưa xong.
+function abortThreadRequests(t) {
+  if (!t || !t.abortCtrls) return;
+  t.abortCtrls.forEach(function (c) { try { c.abort(); } catch (e) {} });
+}
+
+async function callSearchProducts(apiKey, payload, timeoutMs, t) {
   var ctrl = new AbortController();
+  if (t && t.abortCtrls) t.abortCtrls.add(ctrl);
   var timer = setTimeout(function () { ctrl.abort(); }, timeoutMs || PARTNER_TIMEOUT_MS);
   try {
     var res = await fetch(PARTNER_API + '/api/partner/search-products', {
@@ -659,6 +671,7 @@ async function callSearchProducts(apiKey, payload, timeoutMs) {
     return { httpStatus: res.status, data: data, rawText: rawText };
   } finally {
     clearTimeout(timer);
+    if (t && t.abortCtrls) t.abortCtrls.delete(ctrl);
   }
 }
 
@@ -814,8 +827,9 @@ async function stageCrawlApi(t) {
         sortBy: 'sales',
         checkCommission: true,
         onlyWithCommission: false
-      }, PARTNER_TIMEOUT_MS);
+      }, PARTNER_TIMEOUT_MS, t);
     } catch (e) {
+      if (t.stopRequested) throw { stopped: true };
       var netMsg = (e && e.name === 'AbortError')
         ? 'quá thời gian chờ — API đối tác không phản hồi (timeout ' +
           (PARTNER_TIMEOUT_MS >= 60000 ? Math.round(PARTNER_TIMEOUT_MS / 60000) + ' phút' : Math.round(PARTNER_TIMEOUT_MS / 1000) + ' giây') + ')'
@@ -900,8 +914,8 @@ async function stageCrawlApi(t) {
   // ---- Pool: tối đa parallelN từ khóa chạy đồng thời ----
   // 1 từ khóa lỗi → NGỪNG phóng từ khóa mới; request đang bay được
   // phép hoàn thành và lưu kết quả; xong xuôi mới ném lỗi đầu tiên.
-  // Nút Dừng: không phóng thêm, chờ request đang bay xong — đúng hành
-  // vi dừng hiện tại (lượt đang gọi không bị hủy giữa chừng).
+  // Nút Dừng: hủy NGAY request đang bay (abortThreadRequests) + không
+  // phóng thêm — dừng trong vài giây, từ khóa bị hủy không ghi lỗi/sổ.
   // Từ khóa CẤM CÀO: không gọi API, không ghi sổ đã dùng — chỉ ghi nhật
   // ký. Không đánh dấu done: nếu người dùng gỡ cụm cấm rồi Chạy tiếp,
   // từ khóa đó sẽ được cào bình thường.
@@ -1028,11 +1042,12 @@ function stageFilter(t) {
 
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
-async function checkOne(url) {
+async function checkOne(t, url) {
   var lastErr = '';
   for (var attempt = 1; attempt <= CHECK_ATTEMPTS; attempt++) {
     try {
       var ctrl = new AbortController();
+      if (t && t.abortCtrls) t.abortCtrls.add(ctrl);
       var timer = setTimeout(function () { ctrl.abort(); }, CHECK_TIMEOUT_MS);
       var res = await fetch(IMAGE_API, {
         method: 'POST',
@@ -1041,6 +1056,7 @@ async function checkOne(url) {
         signal: ctrl.signal
       });
       clearTimeout(timer);
+      if (t && t.abortCtrls) t.abortCtrls.delete(ctrl);
       if (res.status === 400) {
         return { ok: false, network: false, error: 'URL không hợp lệ (HTTP 400)' };
       }
@@ -1068,6 +1084,8 @@ async function checkOne(url) {
         lastErr = 'API trả về dữ liệu không đọc được (HTTP ' + res.status + ')';
       }
     } catch (e) {
+      if (t && t.abortCtrls) t.abortCtrls.delete(ctrl);
+      if (t && t.stopRequested) return { stopped: true };
       lastErr = 'Lỗi mạng/timeout: ' + ((e && e.message) || e);
     }
     if (attempt < CHECK_ATTEMPTS) await sleep(1500);
@@ -1124,7 +1142,8 @@ async function stageCheck(t) {
       if (t.stopRequested) return;
       if (stageErr) return;
       var url = pending[idx++];
-      var rec = await checkOne(url);
+      var rec = await checkOne(t, url);
+      if (rec.stopped) return; // bị hủy bởi nút Dừng — không lưu kết quả lỗi, Chạy tiếp check lại link này
       var full = {
         image_count: rec.ok ? rec.image_count : 0,
         first_image: rec.ok ? rec.first_image : '',
@@ -1397,15 +1416,49 @@ function recentUsedKeywords(limit) {
 // tránh + lọc cứng các từ này. Mặc định: chất cấm, rượu bia, đồ có cồn
 // + các từ tiếng Anh tương đương hay gặp trong từ khóa Shopee SG.
 var BANNED_KW_FILE = path.join(STATE_DIR, 'banned-keywords.json');
+// Danh sách cấm mặc định TOÀN TIẾNG ANH (từ khóa cào là tiếng Anh):
+// chất cấm -> illegal drugs/narcotics; rượu bia/đồ có cồn/rượu/bia ->
+// alcoholic drinks/wine/beer/whisky/whiskey/vodka/alcohol/liquor;
+// thuốc lá -> tobacco/cigarette/vape; cần sa -> marijuana/cannabis.
 var BANNED_KW_DEFAULTS = [
-  'chất cấm', 'rượu bia', 'đồ có cồn', 'rượu', 'bia', 'thuốc lá', 'cần sa',
+  'illegal drugs', 'narcotics', 'alcoholic drinks', 'tobacco',
   'wine', 'beer', 'whisky', 'whiskey', 'vodka', 'alcohol', 'liquor',
   'cigarette', 'vape', 'marijuana', 'cannabis'
 ];
+// Máy đã có file cũ chứa cụm cấm tiếng Việt mặc định: tự dịch sang
+// tiếng Anh khi nạp (giữ nguyên cụm người dùng tự thêm).
+var BANNED_KW_VI_TO_EN = {
+  'chất cấm': ['illegal drugs', 'narcotics'],
+  'rượu bia': ['alcoholic drinks'],
+  'đồ có cồn': ['alcoholic drinks'],
+  'rượu': ['wine', 'liquor'],
+  'bia': ['beer'],
+  'thuốc lá': ['tobacco', 'cigarette'],
+  'cần sa': ['marijuana', 'cannabis']
+};
 var bannedKeywords = (function () {
   try {
     var b = JSON.parse(fs.readFileSync(BANNED_KW_FILE, 'utf8'));
-    if (b && b.version === 1 && Array.isArray(b.terms)) return b;
+    if (b && b.version === 1 && Array.isArray(b.terms)) {
+      var seen = {}, migrated = [], changed = false;
+      b.terms.forEach(function (term) {
+        var en = BANNED_KW_VI_TO_EN[String(term).toLowerCase()];
+        if (en) { changed = true; en.forEach(function (x) { if (!seen[x]) { seen[x] = true; migrated.push(x); } }); }
+        else if (!seen[String(term).toLowerCase()]) { seen[String(term).toLowerCase()] = true; migrated.push(term); }
+      });
+      BANNED_KW_DEFAULTS.forEach(function (d) {
+        if (!seen[d]) { seen[d] = true; migrated.push(d); changed = true; }
+      });
+      b.terms = migrated;
+      if (changed) {
+        try {
+          var tmp0 = BANNED_KW_FILE + '.tmp';
+          fs.writeFileSync(tmp0, JSON.stringify(b, null, 1), 'utf8');
+          fs.renameSync(tmp0, BANNED_KW_FILE);
+        } catch (e2) {}
+      }
+      return b;
+    }
   } catch (e) {}
   return { version: 1, terms: BANNED_KW_DEFAULTS.slice() };
 })();
@@ -1517,13 +1570,19 @@ async function runAutoLoop(t) {
         saveThreadState(t);
         break;
       }
-      // Xin từ khóa mới cho vòng tiếp theo
+      // Xin từ khóa mới cho vòng tiếp theo (vòng 1 dùng từ khóa đã kiểm
+      // tra trong popup nếu có — không xin Muse lại)
       loop.round++;
-      addLog(t, '⚡ Tự động vòng ' + loop.round + '/' + loop.maxRounds + ': đang xin Muse 20 từ khóa mới (đã đạt ' + collected + '/' + loop.target + ' link final)…');
+      var firstKws = (loop.round === 1 && Array.isArray(loop.firstKeywords) && loop.firstKeywords.length)
+        ? loop.firstKeywords.slice() : null;
+      if (firstKws) loop.firstKeywords = [];
+      addLog(t, firstKws
+        ? '⚡ Tự động vòng ' + loop.round + '/' + loop.maxRounds + ': cào ' + firstKws.length + ' từ khóa đã kiểm tra trong popup (đã đạt ' + collected + '/' + loop.target + ' link final)…'
+        : '⚡ Tự động vòng ' + loop.round + '/' + loop.maxRounds + ': đang xin Muse 20 từ khóa mới (đã đạt ' + collected + '/' + loop.target + ' link final)…');
       saveThreadState(t);
       var fresh;
       try {
-        fresh = await generateAutoKeywords(t, 20, loop.topic);
+        fresh = firstKws || await generateAutoKeywords(t, 20, loop.topic);
       } catch (e) {
         loop.status = 'error'; loop.finishedAt = new Date().toISOString();
         loop.lastError = (e && e.message) || String(e);
@@ -4603,6 +4662,7 @@ var server = http.createServer(async function (req, res) {
       if (!st2) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để dừng.' });
       st2.stopRequested = true;
       st2.autoStopRequested = true; // dừng cả vòng lặp ⚡ Tự động nếu đang chạy
+      abortThreadRequests(st2); // hủy ngay request cào/check đang bay
       return sendJson(res, 200, { ok: true });
     }
 
@@ -4662,6 +4722,11 @@ var server = http.createServer(async function (req, res) {
         maxRounds: 10,
         status: 'running',
         keywords: (prevLoop && Array.isArray(prevLoop.keywords)) ? prevLoop.keywords : [],
+        // Từ khóa người dùng đã kiểm tra trong popup 👁 — vòng 1 cào đúng
+        // các từ này, không xin Muse lại; vòng sau mới xin từ mới.
+        firstKeywords: (Array.isArray(alb.firstKeywords) ? alb.firstKeywords : [])
+          .filter(function (k) { return typeof k === 'string' && k.trim() && !isBannedKeyword(k.trim()); })
+          .map(function (k) { return k.trim(); }).slice(0, 20),
         topic: typeof alb.topic === 'string' ? alb.topic.trim().slice(0, 500) : '',
         startedAt: new Date().toISOString(),
         finishedAt: null,
@@ -4680,6 +4745,7 @@ var server = http.createServer(async function (req, res) {
       if (!ast) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để dừng tự động.' });
       ast.autoStopRequested = true;
       ast.stopRequested = true;
+      abortThreadRequests(ast); // hủy ngay request cào/check đang bay
       return sendJson(res, 200, { ok: true });
     }
 
@@ -4716,7 +4782,7 @@ var server = http.createServer(async function (req, res) {
     // Danh sách từ khóa CẤM CÀO: xem / thêm / xóa cụm cấm (lưu bền,
     // dùng chung mọi Luồng). Áp dụng ngay cho lượt cào + tự động tạo sau đó.
     if (req.method === 'GET' && p === '/api/banned-keywords') {
-      return sendJson(res, 200, { ok: true, terms: bannedKeywords.terms });
+      return sendJson(res, 200, { ok: true, terms: bannedKeywords.terms, defaults: BANNED_KW_DEFAULTS });
     }
     if (req.method === 'POST' && p === '/api/banned-keywords') {
       var bkb = await readBody(req);
@@ -4728,6 +4794,13 @@ var server = http.createServer(async function (req, res) {
         });
         if (!exists) { bannedKeywords.terms.push(term); saveBannedKeywords(); }
       } else if (bkb.action === 'delete') {
+        // Cụm MẶC ĐỊNH không xóa được — tránh xóa nhầm hàng nhạy cảm.
+        var isDefault = BANNED_KW_DEFAULTS.some(function (x) {
+          return normalizeKwText(x) === normalizeKwText(term);
+        });
+        if (isDefault) {
+          return sendJson(res, 400, { ok: false, error: '"' + term + '" là cụm cấm mặc định — không xóa được để tránh xóa nhầm.' });
+        }
         bannedKeywords.terms = bannedKeywords.terms.filter(function (x) {
           return normalizeKwText(x) !== normalizeKwText(term);
         });
