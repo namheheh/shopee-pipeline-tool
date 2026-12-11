@@ -67,6 +67,7 @@ function emptyState() {
     log: [],                   // nhật ký chạy của luồng: [{ at, msg }]
     filter: { done: false, funnel: null, products: [] },
     check: { done: false, results: {} },  // results[url] = { image_count, first_image, title, description, ok, error, ghi_chu, checkedAt }
+    autoLoop: null,            // vòng lặp ⚡ Tự động đủ link final: { target, round, maxRounds, status, keywords:[], topic, startedAt, finishedAt, lastError }
     finished: false
   };
 }
@@ -684,9 +685,15 @@ async function stageCrawlApi(t) {
   var mpRaw = validMaxProducts(state.input.maxProducts || t.maxProducts, '150');
   var maxProducts = (mpRaw === 'max') ? 'max' : Number(mpRaw);
 
-  // Danh sách từ khóa của phiên — bỏ trùng, giữ thứ tự nhập
+  // Danh sách từ khóa của phiên — bỏ trùng, giữ thứ tự nhập. Vòng lặp
+  // ⚡ Tự động cộng thêm từ khóa các vòng vào autoLoop.keywords (không
+  // đụng ô nhập tay, trần tổng 400); chạy tay thường vẫn tối đa 20.
   var keywords = [], kwSeen = {};
-  (state.input.keywords || []).slice(0, 20).forEach(function (kw) {
+  var kwSource = (state.input.keywords || []).slice(0, 20);
+  if (state.autoLoop && Array.isArray(state.autoLoop.keywords)) {
+    kwSource = kwSource.concat(state.autoLoop.keywords).slice(0, 400);
+  }
+  kwSource.forEach(function (kw) {
     if (!kwSeen[kw]) { kwSeen[kw] = true; keywords.push(kw); }
   });
 
@@ -876,6 +883,7 @@ async function stageCrawlApi(t) {
     cr.totalRaw += list.length;
     if (kwPages !== null) { cr.pagesFetched += kwPages; cr.pagesReported++; }
     cr.perKeyword[kw] = { count: list.length, pages: kwPages, done: true, items: kwItems };
+    recordUsedKeyword(kw); // sổ từ khóa đã dùng: 30 ngày không gọi lại khi tự động tạo
     rebuildProducts();
     var added = cr.products.length - beforeCount;
     acc.httpStatus = httpStatus;
@@ -894,9 +902,19 @@ async function stageCrawlApi(t) {
   // phép hoàn thành và lưu kết quả; xong xuôi mới ném lỗi đầu tiên.
   // Nút Dừng: không phóng thêm, chờ request đang bay xong — đúng hành
   // vi dừng hiện tại (lượt đang gọi không bị hủy giữa chừng).
+  // Từ khóa CẤM CÀO: không gọi API, không ghi sổ đã dùng — chỉ ghi nhật
+  // ký. Không đánh dấu done: nếu người dùng gỡ cụm cấm rồi Chạy tiếp,
+  // từ khóa đó sẽ được cào bình thường.
+  var bannedKws = keywords.filter(function (kw) {
+    return !(cr.perKeyword[kw] && cr.perKeyword[kw].done) && isBannedKeyword(kw);
+  });
+  if (bannedKws.length) {
+    addLog(t, '🚫 Bỏ qua ' + bannedKws.length + ' từ khóa thuộc danh sách cấm cào: ' + bannedKws.join(', ') + '.');
+  }
+  cr.totalKeywords = keywords.length - bannedKws.length;
   var pendingIdx = [];
   keywords.forEach(function (kw2, i2) {
-    if (!(cr.perKeyword[kw2] && cr.perKeyword[kw2].done)) pendingIdx.push(i2);
+    if (!(cr.perKeyword[kw2] && cr.perKeyword[kw2].done) && !isBannedKeyword(kw2)) pendingIdx.push(i2);
   });
   cr.runningKeywords = [];
   var firstErr = null;
@@ -1318,6 +1336,238 @@ async function runSingleStage(t, stageName) {
   }
 }
 
+// ------------------------- SỔ TỪ KHÓA ĐÃ DÙNG (30 NGÀY) -------------------------
+// Từ khóa đã cào thật được ghi vào state/used-keywords.json (dùng chung
+// mọi Luồng trên máy này). Khi TỰ ĐỘNG tạo từ khóa (tab ⚡ Tự động, nút
+// trong Luồng, vòng lặp đủ link final), demo tránh gọi lại các từ trong
+// 30 ngày: vừa dặn Muse trong prompt, vừa lọc cứng kết quả trả về.
+// Chạy tay bằng từ khóa đã dùng vẫn được (người dùng chủ đích) — chỉ ghi
+// cảnh báo vào nhật ký.
+var USED_KW_FILE = path.join(STATE_DIR, 'used-keywords.json');
+var USED_KW_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+var usedKeywords = (function () {
+  try {
+    var u = JSON.parse(fs.readFileSync(USED_KW_FILE, 'utf8'));
+    if (u && u.version === 1 && u.used && typeof u.used === 'object') return u;
+  } catch (e) {}
+  return { version: 1, used: {} };
+})();
+function saveUsedKeywords() {
+  try {
+    var tmp = USED_KW_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(usedKeywords, null, 1), 'utf8');
+    fs.renameSync(tmp, USED_KW_FILE);
+  } catch (e) { console.error('Lỗi lưu used-keywords.json:', e.message); }
+}
+function pruneUsedKeywords() {
+  var cutoff = Date.now() - USED_KW_WINDOW_MS;
+  var changed = false;
+  Object.keys(usedKeywords.used).forEach(function (k) {
+    if (!usedKeywords.used[k] || usedKeywords.used[k].at < cutoff) {
+      delete usedKeywords.used[k]; changed = true;
+    }
+  });
+  if (changed) saveUsedKeywords();
+}
+function recordUsedKeyword(kw) {
+  var v = String(kw || '').trim();
+  if (!v) return;
+  usedKeywords.used[v.toLowerCase()] = { kw: v, at: Date.now() };
+  saveUsedKeywords();
+}
+function usedKeywordSet() {
+  pruneUsedKeywords();
+  var s = {};
+  Object.keys(usedKeywords.used).forEach(function (k) { s[k] = true; });
+  return s;
+}
+function recentUsedKeywords(limit) {
+  pruneUsedKeywords();
+  return Object.keys(usedKeywords.used)
+    .map(function (k) { return usedKeywords.used[k]; })
+    .sort(function (a, b) { return b.at - a.at; })
+    .slice(0, limit || 100)
+    .map(function (x) { return x.kw; });
+}
+
+// ------------------------- TỪ KHÓA CẤM CÀO -------------------------
+// Danh sách cấm (người dùng tự thêm/xóa trong tab ⚡ Tự động, lưu bền
+// state/banned-keywords.json, dùng chung mọi Luồng): từ khóa chứa cụm
+// cấm sẽ KHÔNG được cào (kể cả gõ tay), và tính năng tự động tạo từ khóa
+// tránh + lọc cứng các từ này. Mặc định: chất cấm, rượu bia, đồ có cồn
+// + các từ tiếng Anh tương đương hay gặp trong từ khóa Shopee SG.
+var BANNED_KW_FILE = path.join(STATE_DIR, 'banned-keywords.json');
+var BANNED_KW_DEFAULTS = [
+  'chất cấm', 'rượu bia', 'đồ có cồn', 'rượu', 'bia', 'thuốc lá', 'cần sa',
+  'wine', 'beer', 'whisky', 'whiskey', 'vodka', 'alcohol', 'liquor',
+  'cigarette', 'vape', 'marijuana', 'cannabis'
+];
+var bannedKeywords = (function () {
+  try {
+    var b = JSON.parse(fs.readFileSync(BANNED_KW_FILE, 'utf8'));
+    if (b && b.version === 1 && Array.isArray(b.terms)) return b;
+  } catch (e) {}
+  return { version: 1, terms: BANNED_KW_DEFAULTS.slice() };
+})();
+function saveBannedKeywords() {
+  try {
+    var tmp = BANNED_KW_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(bannedKeywords, null, 1), 'utf8');
+    fs.renameSync(tmp, BANNED_KW_FILE);
+  } catch (e) { console.error('Lỗi lưu banned-keywords.json:', e.message); }
+}
+if (!fs.existsSync(BANNED_KW_FILE)) saveBannedKeywords();
+// Chuẩn hoá để so khớp: thường hoá + bỏ dấu tiếng Việt (rượu -> ruou)
+function normalizeKwText(s) {
+  return String(s || '').toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, ' ').trim();
+}
+// Cấm khi cụm cấm xuất hiện dạng các từ LIỀN NHAU trong từ khóa
+// (tránh bắt nhầm "bia" trong "arabian").
+function isBannedKeyword(kw) {
+  var toks = normalizeKwText(kw).split(' ').filter(Boolean);
+  if (!toks.length) return false;
+  return bannedKeywords.terms.some(function (term) {
+    var tt = normalizeKwText(term).split(' ').filter(Boolean);
+    if (!tt.length || tt.length > toks.length) return false;
+    for (var i = 0; i + tt.length <= toks.length; i++) {
+      var match = true;
+      for (var j = 0; j < tt.length; j++) if (toks[i + j] !== tt[j]) { match = false; break; }
+      if (match) return true;
+    }
+    return false;
+  });
+}
+
+// ------------------------- VÒNG LẶP ⚡ TỰ ĐỘNG ĐỦ LINK FINAL -------------------------
+// Bấm ⚡ Tự động với mục tiêu N link final: demo lặp từng vòng — xin Muse
+// 20 từ khóa MỚI (tránh sổ đã dùng 30 ngày + từ các vòng trước) -> cào ->
+// lọc -> check ảnh -> cộng dồn link ĐẠT vào chính phiên của Luồng (dữ
+// liệu các vòng gộp chung, file cuối xuất ra đủ mọi vòng) — tới khi đủ N,
+// hết maxRounds vòng, người dùng bấm Dừng, hoặc gặp lỗi. State vòng lặp
+// nằm trong state của Luồng (lưu đĩa) nên tắt máy mở lại chạy tiếp được.
+function countPassFinal(state) {
+  if (!state.filter.done) return 0;
+  var n = 0;
+  state.filter.products.forEach(function (p) {
+    var c = state.check.results[p.url];
+    if (c && c.ghi_chu === 'Đạt') n++;
+  });
+  return n;
+}
+function autoLoopRunning(t) {
+  return !!(t.state.autoLoop && t.state.autoLoop.status === 'running');
+}
+async function generateAutoKeywords(t, count, topic) {
+  var avoid = recentUsedKeywords(100);
+  var loopKws = (t.state.autoLoop && t.state.autoLoop.keywords) || [];
+  loopKws.forEach(function (k) { if (avoid.indexOf(k) === -1) avoid.push(k); });
+  var prompt = 'Tạo cho tôi ' + count + ' từ khóa tìm kiếm Shopee Singapore (tiếng Anh, như người mua thật hay gõ) ' +
+    (topic
+      ? 'về chủ đề: ' + topic + '.'
+      : 'thuộc các ngành hàng đang bán chạy ở Singapore, dễ có hoa hồng affiliate (gia dụng, thiết bị điện, mỹ phẩm, mẹ & bé, phụ kiện…).') +
+    '\nTUYỆT ĐỐI không tạo từ khóa liên quan tới: ' + bannedKeywords.terms.join(', ') + ' (hàng nhạy cảm/cấm).' +
+    (avoid.length
+      ? '\nTUYỆT ĐỐI không dùng lại các từ khóa sau (đã dùng trong 30 ngày qua): ' + avoid.slice(0, 120).join(', ') + '.'
+      : '');
+  var text = await callMuse2apiChat(
+    buildKeywordAskPrompt(prompt),
+    localConfig.muse2apiKeywordAccountId
+  );
+  var used = usedKeywordSet();
+  var seen = {};
+  return extractKeywords(text).filter(function (k) {
+    var lk = k.toLowerCase();
+    if (used[lk] || seen[lk] || isBannedKeyword(k)) return false;
+    if (loopKws.some(function (x) { return x.toLowerCase() === lk; })) return false;
+    seen[lk] = true;
+    return true;
+  }).slice(0, 20);
+}
+async function runAutoLoop(t) {
+  if (t.autoLoopDriving) return;
+  var loop = t.state.autoLoop;
+  if (!loop || loop.status !== 'running') return;
+  t.autoLoopDriving = true;
+  t.autoStopRequested = false;
+  try {
+    while (loop.status === 'running') {
+      var collected = countPassFinal(t.state);
+      if (collected >= loop.target) {
+        loop.status = 'done'; loop.finishedAt = new Date().toISOString();
+        addLog(t, '⚡ Tự động: ĐÃ ĐỦ ' + collected + '/' + loop.target + ' link final sau ' + loop.round + ' vòng — dừng vòng lặp, file Excel cuối gộp toàn bộ link đạt.');
+        saveThreadState(t);
+        break;
+      }
+      if (t.autoStopRequested) {
+        loop.status = 'stopped'; loop.finishedAt = new Date().toISOString();
+        addLog(t, '⚡ Tự động: đã dừng theo yêu cầu ở ' + collected + '/' + loop.target + ' link final (vòng ' + loop.round + '/' + loop.maxRounds + '). Bấm ⚡ Tự động lại để chạy tiếp tới mục tiêu.');
+        saveThreadState(t);
+        break;
+      }
+      if (loop.round >= loop.maxRounds) {
+        loop.status = 'done'; loop.finishedAt = new Date().toISOString();
+        addLog(t, '⚡ Tự động: đã chạy hết ' + loop.maxRounds + ' vòng mà mới đạt ' + collected + '/' + loop.target + ' link final — dừng để tránh đốt quota. Nới ngưỡng lọc hoặc bấm ⚡ Tự động lại để chạy thêm vòng nữa.');
+        saveThreadState(t);
+        break;
+      }
+      // Xin từ khóa mới cho vòng tiếp theo
+      loop.round++;
+      addLog(t, '⚡ Tự động vòng ' + loop.round + '/' + loop.maxRounds + ': đang xin Muse 20 từ khóa mới (đã đạt ' + collected + '/' + loop.target + ' link final)…');
+      saveThreadState(t);
+      var fresh;
+      try {
+        fresh = await generateAutoKeywords(t, 20, loop.topic);
+      } catch (e) {
+        loop.status = 'error'; loop.finishedAt = new Date().toISOString();
+        loop.lastError = (e && e.message) || String(e);
+        addLog(t, '⚡ Tự động dừng vì không xin được từ khóa mới: ' + loop.lastError);
+        saveThreadState(t);
+        break;
+      }
+      if (t.autoStopRequested) { loop.round--; continue; }
+      if (!fresh.length) {
+        loop.status = 'error'; loop.finishedAt = new Date().toISOString();
+        loop.lastError = 'Muse không tạo được từ khóa mới ngoài danh sách đã dùng trong 30 ngày.';
+        addLog(t, '⚡ Tự động dừng: ' + loop.lastError + ' Đã đạt ' + collected + '/' + loop.target + ' link final.');
+        saveThreadState(t);
+        break;
+      }
+      loop.keywords = loop.keywords.concat(fresh);
+      addLog(t, '⚡ Tự động vòng ' + loop.round + ': ' + fresh.length + ' từ khóa mới (' + fresh.slice(0, 5).join(', ') + (fresh.length > 5 ? ', …' : '') + ') — bắt đầu cào/lọc/check.');
+      // Chạy lại dây chuyền với tập từ khóa đã mở rộng: từ khóa cũ đã
+      // cào xong không cào lại (perKeyword), link cũ đã check không
+      // check lại (check.results giữ nguyên theo URL).
+      t.state.crawl.done = false;
+      t.state.filter.done = false;
+      t.state.check.done = false;
+      t.state.finished = false;
+      t.state.finishedAt = null;
+      saveThreadState(t);
+      await runPipeline(t);
+      if (t.state.stage === 'error') {
+        loop.status = 'error'; loop.finishedAt = new Date().toISOString();
+        loop.lastError = t.state.error || 'Lỗi dây chuyền';
+        addLog(t, '⚡ Tự động dừng vì lỗi ở vòng ' + loop.round + ': ' + loop.lastError + ' Đã đạt ' + countPassFinal(t.state) + '/' + loop.target + ' link final — sửa lỗi xong bấm ⚡ Tự động để chạy tiếp.');
+        saveThreadState(t);
+        break;
+      }
+      if (t.state.stage === 'stopped' || t.autoStopRequested) {
+        loop.status = 'stopped'; loop.finishedAt = new Date().toISOString();
+        addLog(t, '⚡ Tự động: đã dừng ở ' + countPassFinal(t.state) + '/' + loop.target + ' link final (vòng ' + loop.round + '/' + loop.maxRounds + '). Bấm ⚡ Tự động lại để chạy tiếp tới mục tiêu.');
+        saveThreadState(t);
+        break;
+      }
+      addLog(t, '⚡ Tự động vòng ' + loop.round + ' xong: đã đạt ' + countPassFinal(t.state) + '/' + loop.target + ' link final.');
+      saveThreadState(t);
+    }
+  } finally {
+    t.autoLoopDriving = false;
+  }
+}
+
 // ------------------------- DỮ LIỆU TRẢ VỀ UI / XUẤT FILE -------------------------
 
 function finalRows(t) {
@@ -1426,6 +1676,14 @@ function publicState(t) {
     log: state.log || [],
     filter: { done: state.filter.done, funnel: state.filter.funnel, count: state.filter.products.length },
     check: { done: state.check.done, total: ccSet.total, checked: ccSet.checked, pass: ccSet.pass },
+    autoLoop: state.autoLoop ? {
+      target: state.autoLoop.target,
+      round: state.autoLoop.round,
+      maxRounds: state.autoLoop.maxRounds,
+      status: state.autoLoop.status,
+      collected: countPassFinal(state),
+      lastError: state.autoLoop.lastError || ''
+    } : null,
     rows: finalRows(t)
   };
 }
@@ -4192,7 +4450,7 @@ var server = http.createServer(async function (req, res) {
       var b = await readBody(req);
       var t = findThread(b.threadId);
       if (!t) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để chạy. Hãy bấm Lưu cấu hình trước.' });
-      if (t.running) return sendJson(res, 400, { ok: false, error: threadLabel(t) + ' đang có một phiên chạy. Hãy dừng hoặc đợi xong.' });
+      if (t.running || autoLoopRunning(t)) return sendJson(res, 400, { ok: false, error: threadLabel(t) + ' đang có một phiên chạy (hoặc đang chạy vòng lặp ⚡ Tự động). Hãy dừng hoặc đợi xong.' });
       var keywords = [];
       if (Array.isArray(b.keywords)) keywords = b.keywords;
       else if (typeof b.keywords === 'string') keywords = b.keywords.split(/\r?\n/);
@@ -4216,6 +4474,11 @@ var server = http.createServer(async function (req, res) {
         maxProducts: t.maxProducts
       };
       addLog(t, 'Tạo phiên mới: ' + keywords.length + ' từ khóa, maxProducts=' + t.maxProducts + ' (theo cấu hình của luồng).');
+      var usedSetRun = usedKeywordSet();
+      var usedInRun = keywords.filter(function (k) { return usedSetRun[k.toLowerCase()]; });
+      if (usedInRun.length) {
+        addLog(t, '⚠ ' + usedInRun.length + ' từ khóa đã dùng trong 30 ngày qua (' + usedInRun.slice(0, 5).join(', ') + (usedInRun.length > 5 ? ', …' : '') + ') — vẫn chạy theo ý bạn; tính năng ⚡ Tự động sẽ tránh các từ này.');
+      }
       saveThreadState(t);
       runPipeline(t);
       return sendJson(res, 200, { ok: true });
@@ -4225,7 +4488,7 @@ var server = http.createServer(async function (req, res) {
       var rb = await readBody(req);
       var rt = findThread(rb.threadId);
       if (!rt) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để chạy tiếp.' });
-      if (rt.running) return sendJson(res, 400, { ok: false, error: threadLabel(rt) + ' đang chạy rồi.' });
+      if (rt.running || autoLoopRunning(rt)) return sendJson(res, 400, { ok: false, error: threadLabel(rt) + ' đang chạy rồi (hoặc đang chạy vòng lặp ⚡ Tự động).' });
       if (!rt.state.input) return sendJson(res, 400, { ok: false, error: threadLabel(rt) + ' chưa có phiên nào để chạy tiếp.' });
       if (rt.state.finished) return sendJson(res, 400, { ok: false, error: 'Phiên của ' + threadLabel(rt) + ' đã hoàn tất.' });
       var rConc = Number(rb.checkConcurrency);
@@ -4258,7 +4521,7 @@ var server = http.createServer(async function (req, res) {
       var ub2 = await readBody(req);
       var ut = findThread(ub2.threadId);
       if (!ut) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để chạy lại.' });
-      if (ut.running) return sendJson(res, 400, { ok: false, error: threadLabel(ut) + ' đang chạy — hãy bấm Dừng hoặc đợi chạy xong rồi mới chạy lại từng bước.' });
+      if (ut.running || autoLoopRunning(ut)) return sendJson(res, 400, { ok: false, error: threadLabel(ut) + ' đang chạy (hoặc đang chạy vòng lặp ⚡ Tự động) — hãy bấm Dừng hoặc đợi chạy xong rồi mới chạy lại từng bước.' });
       var stageName = String(ub2.stage || '');
       if (stageName !== 'crawl' && stageName !== 'filter' && stageName !== 'check') {
         return sendJson(res, 400, { ok: false, error: 'Bước chạy lại không hợp lệ (chỉ nhận crawl | filter | check).' });
@@ -4335,7 +4598,115 @@ var server = http.createServer(async function (req, res) {
       var st2 = findThread(sb.threadId);
       if (!st2) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để dừng.' });
       st2.stopRequested = true;
+      st2.autoStopRequested = true; // dừng cả vòng lặp ⚡ Tự động nếu đang chạy
       return sendJson(res, 200, { ok: true });
+    }
+
+    // ⚡ VÒNG LẶP TỰ ĐỘNG ĐỦ LINK FINAL: bấm nút với mục tiêu N link đạt —
+    // demo tự lặp xin từ khóa mới -> cào -> lọc -> check -> cộng dồn tới
+    // khi đủ N (tối đa 10 vòng). Dữ liệu cộng dồn vào chính phiên hiện
+    // tại của Luồng (chưa có phiên thì tạo phiên mới với ngưỡng gửi kèm).
+    if (req.method === 'POST' && p === '/api/auto-loop') {
+      var alb = await readBody(req);
+      var alt = findThread(alb.threadId);
+      if (!alt) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để chạy tự động. Hãy bấm Lưu cấu hình trước.' });
+      if (alt.running || autoLoopRunning(alt)) return sendJson(res, 400, { ok: false, error: threadLabel(alt) + ' đang chạy — hãy dừng hoặc đợi xong rồi mới chạy tự động.' });
+      var target = Math.floor(Number(alb.target) || 0);
+      if (!isFinite(target) || target < 1 || target > 10000) {
+        return sendJson(res, 400, { ok: false, error: 'Số link final cần đạt phải từ 1 đến 10000.' });
+      }
+      if (!String(localConfig.apiKey || '').trim()) {
+        return sendJson(res, 400, { ok: false, error: 'CHƯA NHẬP API KEY đối tác — nhập key ở tab Kết nối API rồi bấm lại.' });
+      }
+      if (!threadCookies(alt).length) {
+        return sendJson(res, 400, { ok: false, error: 'CHƯA DÁN COOKIE Shopee cho ' + threadLabel(alt) + ' — dán cookie rồi bấm lại.' });
+      }
+      var alProductType = ['Nội địa', 'Ngoài nước (CB)', 'Cả hai'].indexOf(alb.productType) !== -1 ? alb.productType : null;
+      if (!alt.state.input) {
+        var nowAl = new Date().toISOString();
+        alt.state = emptyState();
+        alt.state.createdAt = nowAl;
+        alt.state.startedAt = nowAl;
+        alt.state.input = {
+          keywords: [], minSold: 0, minCommission: 0, productType: 'Cả hai',
+          checkLimit: 0, checkConcurrency: CHECK_CONCURRENCY_DEFAULT,
+          crawlConcurrency: CRAWL_CONCURRENCY_DEFAULT, maxProducts: alt.maxProducts
+        };
+      }
+      // Ngưỡng/thông số hiện tại trong ô nhập của Luồng áp cho các vòng tới
+      if (alb.minSold !== undefined) alt.state.input.minSold = Math.max(0, Number(alb.minSold) || 0);
+      if (alb.minCommission !== undefined) alt.state.input.minCommission = Math.max(0, Number(alb.minCommission) || 0);
+      if (alProductType) alt.state.input.productType = alProductType;
+      if (alb.checkConcurrency !== undefined && isFinite(Number(alb.checkConcurrency))) {
+        alt.state.input.checkConcurrency = clampCheckConcurrency(Number(alb.checkConcurrency), CHECK_CONCURRENCY_DEFAULT);
+      }
+      if (alb.crawlConcurrency !== undefined && isFinite(Number(alb.crawlConcurrency))) {
+        alt.state.input.crawlConcurrency = clampCrawlConcurrency(Number(alb.crawlConcurrency), CRAWL_CONCURRENCY_DEFAULT);
+      }
+      alt.state.input.maxProducts = alt.maxProducts;
+      var prevLoop = alt.state.autoLoop;
+      alt.state.autoLoop = {
+        target: target,
+        round: 0,
+        maxRounds: 10,
+        status: 'running',
+        keywords: (prevLoop && Array.isArray(prevLoop.keywords)) ? prevLoop.keywords : [],
+        topic: typeof alb.topic === 'string' ? alb.topic.trim().slice(0, 200) : '',
+        startedAt: new Date().toISOString(),
+        finishedAt: null,
+        lastError: ''
+      };
+      alt.autoStopRequested = false;
+      addLog(alt, '⚡ Bắt đầu vòng lặp tự động: mục tiêu ' + target + ' link final (đã có ' + countPassFinal(alt.state) + '), tối đa 10 vòng, mỗi vòng 20 từ khóa mới không trùng sổ đã dùng 30 ngày.');
+      saveThreadState(alt);
+      runAutoLoop(alt);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === 'POST' && p === '/api/auto-loop/stop') {
+      var asb = await readBody(req);
+      var ast = findThread(asb.threadId);
+      if (!ast) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để dừng tự động.' });
+      ast.autoStopRequested = true;
+      ast.stopRequested = true;
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Sổ từ khóa đã dùng 30 ngày: UI lấy để tránh khi tự động tạo + hiện
+    // số lượng; nút xóa sổ nằm ở tab ⚡ Tự động.
+    if (req.method === 'GET' && p === '/api/used-keywords') {
+      var recent = recentUsedKeywords(500);
+      return sendJson(res, 200, { ok: true, count: recent.length, keywords: recent });
+    }
+    if (req.method === 'POST' && p === '/api/used-keywords/clear') {
+      usedKeywords.used = {};
+      saveUsedKeywords();
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Danh sách từ khóa CẤM CÀO: xem / thêm / xóa cụm cấm (lưu bền,
+    // dùng chung mọi Luồng). Áp dụng ngay cho lượt cào + tự động tạo sau đó.
+    if (req.method === 'GET' && p === '/api/banned-keywords') {
+      return sendJson(res, 200, { ok: true, terms: bannedKeywords.terms });
+    }
+    if (req.method === 'POST' && p === '/api/banned-keywords') {
+      var bkb = await readBody(req);
+      var term = typeof bkb.term === 'string' ? bkb.term.trim().slice(0, 80) : '';
+      if (!term) return sendJson(res, 400, { ok: false, error: 'Chưa nhập cụm cấm.' });
+      if (bkb.action === 'add') {
+        var exists = bannedKeywords.terms.some(function (x) {
+          return normalizeKwText(x) === normalizeKwText(term);
+        });
+        if (!exists) { bannedKeywords.terms.push(term); saveBannedKeywords(); }
+      } else if (bkb.action === 'delete') {
+        bannedKeywords.terms = bannedKeywords.terms.filter(function (x) {
+          return normalizeKwText(x) !== normalizeKwText(term);
+        });
+        saveBannedKeywords();
+      } else {
+        return sendJson(res, 400, { ok: false, error: 'Hành động không hợp lệ (chỉ nhận add | delete).' });
+      }
+      return sendJson(res, 200, { ok: true, terms: bannedKeywords.terms });
     }
 
     // Làm mới (xóa phiên) CỦA RIÊNG 1 LUỒNG — luồng khác không bị đụng tới.
@@ -4343,7 +4714,7 @@ var server = http.createServer(async function (req, res) {
       var db = await readBody(req);
       var dt = findThread(db.threadId);
       if (!dt) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để xóa phiên.' });
-      if (dt.running) return sendJson(res, 400, { ok: false, error: threadLabel(dt) + ' đang chạy, hãy dừng trước khi xóa phiên.' });
+      if (dt.running || autoLoopRunning(dt)) return sendJson(res, 400, { ok: false, error: threadLabel(dt) + ' đang chạy (hoặc đang chạy vòng lặp ⚡ Tự động), hãy dừng trước khi xóa phiên.' });
       resetThread(dt);
       return sendJson(res, 200, { ok: true });
     }
@@ -4458,6 +4829,15 @@ function onServerListening() {
     var t = threads[id];
     if (t.state.input && !t.state.finished) {
       console.log('- ' + threadLabel(t) + ' (' + id + '): có phiên chưa hoàn tất được lưu từ trước — mở web và bấm "Chạy tiếp" trong cụm của luồng để đi tiếp.');
+    }
+    // Vòng lặp ⚡ Tự động đang dở khi server tắt -> chạy tiếp ngay khi
+    // server lên (từ khóa đã cào không cào lại, link đã đạt giữ nguyên).
+    if (autoLoopRunning(t)) {
+      console.log('- ' + threadLabel(t) + ' (' + id + '): vòng lặp ⚡ Tự động đang dở (' +
+        countPassFinal(t.state) + '/' + t.state.autoLoop.target + ' link final) — tự chạy tiếp.');
+      addLog(t, '⚡ Server khởi động lại — vòng lặp tự động chạy tiếp từ ' + countPassFinal(t.state) + '/' + t.state.autoLoop.target + ' link final.');
+      saveThreadState(t);
+      runAutoLoop(t);
     }
   });
 }
