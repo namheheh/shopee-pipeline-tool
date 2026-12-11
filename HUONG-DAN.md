@@ -296,25 +296,24 @@ trong trang quản trị Muse2API.
     **Đào sâu từ khóa**. Hỏi từ tab này (gõ tự do/Đào sâu) thì khối từ khóa hiện **ngay tại
     tab này** khi Muse trả lời xong.
     Khi có khối từ khóa mới về mà bạn đang ở tab khác, tab này hiện **huy hiệu đỏ ghi số khối mới**.
-  - **⚡ Tự động**: bấm **⚡ Tạo từ khóa tự động** là Muse tự tạo từ khóa Shopee SG
+  - **⚡ Tự động** nằm ngay trong trang từng Luồng (dưới ô từ khóa), không còn ở
+    popup chat: bấm **⚡ Tạo từ khóa tự động** là Muse tự tạo từ khóa Shopee SG
     (điền **chủ đề** nếu muốn, để trống thì Muse tự chọn ngành đang hot; chọn
-    **số từ khóa** và **Luồng đích**) rồi demo **tự nhập vào ô từ khóa** của Luồng
-    đó — nối thêm, khử trùng, tối đa 20 từ trong ô. Khối từ khóa vẫn hiện ở tab
-    🔑 Từ khóa như thường. Ngay trong trang từng Luồng, cạnh ô từ khóa cũng có
-    nút **⚡ Tự động** — bấm là Muse tự tạo 20 từ khóa ngành hot và tự nhập vào
-    ô của chính Luồng đó, khỏi mở popup.
-    Điền **Link final cần đạt** (ở tab này hoặc cạnh nút ⚡ trong Luồng) thì demo
+    **số từ khóa**) rồi demo **tự nhập vào ô từ khóa của chính Luồng đó** — nối
+    thêm, khử trùng, tối đa 20 từ trong ô. Khối từ khóa vẫn hiện ở tab
+    🔑 Từ khóa như thường.
+    Điền **Link final cần đạt** trong khối ⚡ của Luồng thì demo
     **tự lặp**: mỗi vòng xin 20 từ khóa mới → cào → lọc → check ảnh → cộng dồn
     link đạt, tới khi **đủ số link final** thì tự dừng (tối đa 10 vòng mỗi lần
     bấm, bấm **⏹ Dừng tự động** lúc nào cũng được; tắt máy mở lại vòng lặp tự
     chạy tiếp). File Excel cuối gộp toàn bộ link đạt của mọi vòng.
     **Sổ từ khóa đã dùng:** từ khóa đã cào thật được ghi sổ 30 ngày (dùng chung
     mọi Luồng) — tính năng tự động **không gọi lại** các từ trong sổ; xem số
-    lượng + xóa sổ ngay trong tab này. Chạy tay bằng từ đã dùng vẫn được, chỉ
+    lượng + xóa sổ ngay trong khối ⚡ của Luồng. Chạy tay bằng từ đã dùng vẫn được, chỉ
     có cảnh báo trong nhật ký.
     **🚫 Từ khóa cấm cào:** danh sách cụm cấm (mặc định: chất cấm, rượu bia, đồ
     có cồn + từ tiếng Anh tương đương) — từ khóa chứa cụm cấm **không được
-    cào** kể cả gõ tay, và tự động tạo cũng tránh. Thêm/gỡ cụm ngay trong tab này.
+    cào** kể cả gõ tay, và tự động tạo cũng tránh. Thêm/gỡ cụm ở thẻ 🚫 Từ khóa cấm cào trong tab 🔑 Kết nối API.
   - **🧰 Công cụ**: khối **🔌 Muse2API** — dòng trạng thái tiến trình (demo
     tự chạy ngầm + tự sinh key), nút **▶ Khởi động** / **↻ Khởi động lại**,
     nút **🌐 Mở trang quản trị Muse2API** (nơi đăng nhập tài khoản Muse
