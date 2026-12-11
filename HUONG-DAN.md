@@ -84,10 +84,13 @@ Nếu mở `start.bat` mà thấy báo **demo đang chạy sẵn** (server cũ v
 ### Lượt chạy đầu tiên — để mức Trang 1
 
 - Độ sâu cào chọn theo **trang** trong trang luồng. Đối chiếu giá trị kỹ thuật bên dưới
-  (giữ nguyên như trước, chỉ đổi cách gọi): **Trang 1 = 150 SP/từ khóa**, **Trang 2 = 300**,
-  **Trang 3 = 600**, **Trang 4 = 1200**, **Tối đa = max** (cào hết các trang).
+  (maxProducts gửi API đối tác): **Trang 1 = 150 SP/từ khóa**, **Trang 3 = 600**,
+  **Trang 5 = 1200**, **Trang 10 = 3000**, **Tối đa = max** (cào hết các trang).
+  Trang 10 (3000 SP/từ khóa) là mức mới thêm; nếu API đối tác từ chối mức này,
+  demo sẽ báo lỗi như bình thường và bấm **Chạy tiếp** sau khi hạ mức là chạy tiếp được.
+  Luồng cũ đang để mức 300 ("Trang 2" trước đây) sẽ tự chuyển thành Trang 3 (600).
 - Lượt đầu hãy chọn **Trang 1** (mức mặc định trong trang luồng) và 1 từ khóa cho nhanh.
-  Ổn rồi mới tăng lên (Trang 2 / Trang 3 / Trang 4 / Tối đa).
+  Ổn rồi mới tăng lên (Trang 3 / Trang 5 / Trang 10 / Tối đa).
 - Ô **"Từ khóa cào song song (1–20)"** (mặc định 3): số từ khóa được cào CÙNG LÚC
   trong 1 luồng cho nhanh hơn. Kết quả gộp vẫn theo đúng thứ tự danh sách từ khóa
   như khi cào lần lượt; 1 từ khóa lỗi thì demo ngừng cào thêm từ khóa mới, các từ

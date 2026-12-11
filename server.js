@@ -151,7 +151,12 @@ function readAppVersion() {
 }
 var APP_VERSION = readAppVersion();
 var updateRuntime = { applying: false, lastCheckAt: null, lastCheck: null };
-var MAX_PRODUCTS_CHOICES = ['150', '300', '600', '1200', 'max'];
+// Độ sâu cào chọn theo trang (nhãn UI ↔ maxProducts gửi API đối tác):
+// Trang 1 = 150, Trang 3 = 600, Trang 5 = 1200, Trang 10 = 3000,
+// Tối đa = max. Trang 10 (3000) là mức MỚI — gói đối tác cho phép tối đa
+// 5000 SP/từ khóa; nếu API từ chối, lỗi đi qua cơ chế phân loại lỗi sẵn có.
+var MAX_PRODUCTS_CHOICES = ['150', '600', '1200', '3000', 'max'];
+var MAX_PRODUCTS_LEVELS = [150, 600, 1200, 3000];
 
 function sanitizeId(id) {
   id = String(id || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -160,8 +165,23 @@ function sanitizeId(id) {
 function genThreadId() {
   return 't' + Date.now().toString(36) + Math.floor(Math.random() * 1e5).toString(36);
 }
+// Chuẩn hoá maxProducts về 1 trong 5 mức hợp lệ. Giá trị cũ/lạ được kẹp
+// LÊN mức hợp lệ gần nhất phía trên (vd 300 của "Trang 2" cũ -> 600
+// "Trang 3"); vượt mức cao nhất thì về 3000; 'max' giữ nguyên; rỗng/rác
+// trả null để nơi gọi dùng fallback. Áp dụng khi đọc config/state cũ lẫn
+// khi validate giá trị client gửi lên.
+function normalizeMaxProducts(v) {
+  var s = String(v == null ? '' : v).trim();
+  if (s === 'max') return 'max';
+  var n = Number(s);
+  if (!s || !isFinite(n) || n <= 0) return null;
+  for (var i = 0; i < MAX_PRODUCTS_LEVELS.length; i++) {
+    if (n <= MAX_PRODUCTS_LEVELS[i]) return String(MAX_PRODUCTS_LEVELS[i]);
+  }
+  return '3000';
+}
 function validMaxProducts(v, fallback) {
-  return MAX_PRODUCTS_CHOICES.indexOf(String(v)) !== -1 ? String(v) : fallback;
+  return normalizeMaxProducts(v) || normalizeMaxProducts(fallback) || '150';
 }
 
 // Đọc config — tương thích ngược các format cũ:
@@ -659,8 +679,10 @@ async function stageCrawlApi(t) {
   if (!cookies.length) {
     throw stageError('CHƯA DÁN COOKIE Shopee cho ' + threadLabel(t) + '. Hãy dán cookie vào cụm ' + threadLabel(t) + ', bấm Lưu cấu hình, rồi bấm "Chạy tiếp".', 'cookie');
   }
-  var mpRaw = String(state.input.maxProducts || t.maxProducts || '150');
-  var maxProducts = (mpRaw === 'max') ? 'max' : (Number(mpRaw) || 150);
+  // Chuẩn hoá cả ở đây: state phiên cũ có thể còn maxProducts=300 (Trang 2
+  // cũ) -> di trú thành 600 (Trang 3) trước khi gửi API đối tác.
+  var mpRaw = validMaxProducts(state.input.maxProducts || t.maxProducts, '150');
+  var maxProducts = (mpRaw === 'max') ? 'max' : Number(mpRaw);
 
   // Danh sách từ khóa của phiên — bỏ trùng, giữ thứ tự nhập
   var keywords = [], kwSeen = {};
@@ -3998,12 +4020,13 @@ var server = http.createServer(async function (req, res) {
           localConfig.threads[0].cookie = cb.cookie;
         }
       }
-      if (cb.maxProducts !== undefined && MAX_PRODUCTS_CHOICES.indexOf(String(cb.maxProducts)) !== -1) {
+      if (cb.maxProducts !== undefined && !Array.isArray(cb.threads)) {
         // Tương thích ngược: maxProducts toàn cục cũ -> áp cho luồng đầu tiên
+        // (qua validMaxProducts để di trú/kẹp giá trị cũ như 300 -> 600).
         var ft = threads[threadOrder[0]];
-        if (ft && !Array.isArray(cb.threads)) {
-          ft.maxProducts = String(cb.maxProducts);
-          localConfig.threads[0].maxProducts = String(cb.maxProducts);
+        if (ft) {
+          ft.maxProducts = validMaxProducts(cb.maxProducts, ft.maxProducts);
+          localConfig.threads[0].maxProducts = ft.maxProducts;
         }
       }
       saveConfig();
