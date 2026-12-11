@@ -88,11 +88,13 @@ Nếu mở `start.bat` mà thấy báo **demo đang chạy sẵn** (server cũ v
   **Trang 3 = 600**, **Trang 4 = 1200**, **Tối đa = max** (cào hết các trang).
 - Lượt đầu hãy chọn **Trang 1** (mức mặc định trong trang luồng) và 1 từ khóa cho nhanh.
   Ổn rồi mới tăng lên (Trang 2 / Trang 3 / Trang 4 / Tối đa).
-- Ô **"Từ khóa cào song song (1–5)"** (mặc định 3): số từ khóa được cào CÙNG LÚC
+- Ô **"Từ khóa cào song song (1–20)"** (mặc định 3): số từ khóa được cào CÙNG LÚC
   trong 1 luồng cho nhanh hơn. Kết quả gộp vẫn theo đúng thứ tự danh sách từ khóa
   như khi cào lần lượt; 1 từ khóa lỗi thì demo ngừng cào thêm từ khóa mới, các từ
   đang cào dở được lưu lại, bấm **Chạy tiếp** để cào nốt các từ chưa xong. Chọn 1
-  = cào lần lượt từng từ khóa như trước.
+  = cào lần lượt từng từ khóa như trước. ⚠ Mức song song cao phụ thuộc giới hạn
+  của API đối tác — đặt quá cao có thể bị API chặn/lỗi; khi đó demo báo lỗi rõ
+  ràng và bấm **Chạy tiếp** (nên hạ mức song song xuống) là chạy tiếp được.
 - Response gốc của các lượt cào của từng luồng (mỗi từ khóa 1 response, tích lũy
   trong cùng 1 file) được lưu nguyên văn ở
   **`state/last-api-raw-<id luồng>.json`** (chỉ chứa dữ liệu API trả về — **không chứa key,
@@ -284,8 +286,10 @@ trong trang quản trị Muse2API.
     Khi chưa kết nối được Muse2API, đầu tab hiện **dòng cảnh báo đỏ** — prompt
     gửi lúc này **vẫn được xếp hàng đợi** (không bị nuốt mất) và sẽ tự chạy
     khi kết nối xong; lúc bấm Gửi cũng có hộp cảnh báo rõ điều này.
-  - **🔑 Từ khóa**: form **Đào sâu từ khóa** ở trên; bên dưới là **tất cả khối từ khóa trích được**
-    (từ câu trả lời chat dạng phẳng + kết quả đào sâu theo nhóm) kèm chọn Luồng đích + nút Đẩy.
+  - **🔑 Từ khóa**: khung **Hỏi xin từ khóa** ở trên (chip mẫu + ô gõ tự do), ngay bên dưới là
+    **các khối từ khóa** (khối mới nhất lên đầu) kèm chọn Luồng đích + nút Đẩy, rồi mới tới form
+    **Đào sâu từ khóa**. Hỏi từ tab này (chip/gõ tự do/Đào sâu) thì khối từ khóa hiện **ngay tại
+    tab này** khi Muse trả lời xong.
     Khi có khối từ khóa mới về mà bạn đang ở tab khác, tab này hiện **huy hiệu đỏ ghi số khối mới**.
   - **🧰 Công cụ**: khối **🔌 Muse2API** — dòng trạng thái tiến trình (demo
     tự chạy ngầm + tự sinh key), nút **▶ Khởi động** / **↻ Khởi động lại**,
@@ -300,9 +304,14 @@ trong trang quản trị Muse2API.
 - Demo gửi prompt tới Muse2API bằng API kiểu OpenAI:
   `POST {địa chỉ}/v1/chat/completions` với header
   `Authorization: Bearer <key m2a_...>` và lấy nội dung ở
-  `choices[0].message.content` làm câu trả lời. Demo tự trích sẵn danh sách
-  từ khóa từ câu trả lời (các dòng dạng danh sách đánh số `1. xxx` hoặc
-  gạch đầu dòng `- xxx`).
+  `choices[0].message.content` làm câu trả lời. Với job **xin từ khóa gửi từ
+  tab 🔑 Từ khóa** và job **Đào sâu**, demo tự trích danh sách từ khóa từ câu
+  trả lời — nhận cả danh sách đánh số `1. xxx`, gạch đầu dòng `- xxx` lẫn
+  **list trơn mỗi dòng 1 từ khóa** (kể cả lẫn vài dòng giải thích ở đầu/cuối)
+  — rồi hiện thành khối ở tab 🔑 Từ khóa. **Chat thường ở tab 💬 Chat không
+  tạo khối từ khóa.** Nếu Muse trả lời mà không tách được từ khóa nào, dòng
+  trạng thái ở tab Từ khóa báo đúng như vậy (không báo "Xong" sai) và câu trả
+  lời gốc vẫn xem được ở tab Chat.
 - Prompt bạn gửi được xếp vào **hàng đợi** trên server demo — server xử lý
   **lần lượt từng prompt một** (gọi Muse2API tuần tự). Job đang chạy mà
   server demo bị tắt/khởi động lại sẽ **tự quay lại hàng đợi** và được xử lý
@@ -325,9 +334,9 @@ trong trang quản trị Muse2API.
   `💄 Xin 30 từ khoá Mỹ phẩm SG` · `👶 Xin 30 từ khoá Mẹ & Bé SG`
   (các nút này gửi prompt tiếng Anh dạng "Give me a numbered list of 30 …
   keywords on Shopee Singapore (English only, no explanation)").
-- Khi câu trả lời về và trích được từ khóa, bong bóng trả lời chỉ ghi tóm tắt
-  ("Đã trích được N từ khóa"); **khối chip từ khóa đầy đủ** nằm ở tab **🔑 Từ
-  khóa** của popup (tab này hiện huy hiệu đỏ nếu bạn đang ở tab khác): chọn
+- Khi câu trả lời của job xin từ khóa/đào sâu về và trích được từ khóa, bong
+  bóng trả lời chỉ ghi tóm tắt ("Đã trích được N từ khóa"); **khối chip từ
+  khóa đầy đủ** nằm ở tab **🔑 Từ khóa** của popup (tab này hiện huy hiệu đỏ nếu bạn đang ở tab khác): chọn
   **Luồng đích** rồi bấm **Đẩy thẳng sang ô từ khóa của Luồng đã chọn** — các từ
   được nối thêm vào ô từ khóa của luồng đó (mỗi từ 1 dòng), **từ đã có trong ô
   sẽ bị bỏ qua** (so khớp không phân biệt hoa thường) và màn hình báo rõ "Đã
@@ -561,7 +570,7 @@ Format response thật của API **đã được kiểm chứng** bằng file re
   3. `product_type`: Nội địa / Ngoài nước (CB) / Cả hai
 
   Màn hình hiện số đếm sau từng tầng lọc (phễu), và đếm riêng số SP bị loại vì thiếu dữ liệu.
-- **Check ảnh (chạy thật, không cần cookie):** sản phẩm **Đạt (mức C)** khi có **ít nhất 1 ảnh VÀ có mô tả sản phẩm**. Số luồng check song song **chọn được từ 1–20** trong trang từng luồng (mặc định 5) — tăng luồng thì check nhanh hơn nhưng dễ bị API ảnh giới hạn. Sản phẩm không đạt vẫn hiển thị trong bảng kết quả của luồng, ghi rõ lý do ở cột `ghi_chu`.
+- **Check ảnh (chạy thật, không cần cookie):** sản phẩm **Đạt (mức C)** khi có **ít nhất 1 ảnh VÀ có mô tả sản phẩm**. Số luồng check song song **chọn được từ 1–50** trong trang từng luồng (mặc định 5) — tăng luồng thì check nhanh hơn nhưng mức cao phụ thuộc giới hạn của API check ảnh, đặt quá cao có thể bị API chặn/lỗi; khi đó demo báo lỗi và bấm **Chạy tiếp** (nên hạ mức song song xuống) là check tiếp được các link chưa xong. Sản phẩm không đạt vẫn hiển thị trong bảng kết quả của luồng, ghi rõ lý do ở cột `ghi_chu`.
 - **Nút tải file trong trang mỗi luồng (chỉ còn 1 nút):**
   - **⬇ Tải file Excel cuối** (file `shopee-file-cuoi-<id luồng>.xlsx`) — xuất **sau check ảnh**, **chỉ gồm sản phẩm ĐẠT mức C của luồng đó**. Đúng **6 cột** theo format của tool Check Ảnh cũ: `shopee_url, item_id, shop_id, title, images, description` — trong đó `images` chỉ chứa **URL ảnh đầu tiên**, `item_id`/`shop_id` là số tách ra từ link sản phẩm.
   - Dữ liệu đã lọc **5 cột** (`name, url, historical_sold, product_type, commission_amount`) **không còn nút tải riêng** — xem trực tiếp trong bảng kết quả trên trang của luồng.

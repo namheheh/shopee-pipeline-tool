@@ -496,14 +496,16 @@ function post(url, body) {
   }).then(function (r) { return r.json(); });
 }
 function clampCrawlConc(v) {
-  var n = Math.floor(Number(v) || 0);
-  if (!isFinite(n) || n <= 0) return 3;
-  return Math.max(1, Math.min(5, n));
+  if (v === '' || v === null || v === undefined) return 3;
+  var n = Number(v);
+  if (!isFinite(n)) return 3;
+  return Math.max(1, Math.min(20, Math.floor(n)));
 }
 function clampConc(v) {
+  if (v === '' || v === null || v === undefined) return 5;
   var n = Number(v);
-  if (!isFinite(n) || n <= 0) return 5;
-  return Math.max(1, Math.min(20, Math.floor(n)));
+  if (!isFinite(n)) return 5;
+  return Math.max(1, Math.min(50, Math.floor(n)));
 }
 
 // Gộp các từ khóa ĐÃ CHỌN (từ các khối từ khóa của Chat Bot Muse ở tab
@@ -623,8 +625,8 @@ var CLUSTER_HTML =
     '<div><label>Đã bán tối thiểu (≥)</label><input class="f-minSold" type="number" min="0" step="1" value="5"></div>' +
     '<div><label>Hoa hồng tối thiểu (SGD)</label><input class="f-minCommission" type="number" min="0" step="0.01" value="1"></div>' +
     '<div><label>Loại sản phẩm</label><select class="f-productType"><option>Nội địa</option><option>Ngoài nước (CB)</option><option>Cả hai</option></select></div>' +
-    '<div><label>Luồng check ảnh song song (1–20)</label><input class="f-checkConcurrency" type="number" min="1" max="20" step="1" value="5"></div>' +
-    '<div><label>Từ khóa cào song song (1–5)</label><select class="f-crawlConcurrency"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option></select></div>' +
+    '<div><label>Luồng check ảnh song song (1–50)</label><input class="f-checkConcurrency" type="number" min="1" max="50" step="1" value="5"></div>' +
+    '<div><label>Từ khóa cào song song (1–20)</label><select class="f-crawlConcurrency"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option><option value="16">16</option><option value="17">17</option><option value="18">18</option><option value="19">19</option><option value="20">20</option></select></div>' +
   '</div>' +
   '<div class="btns">' +
     '<button class="btn-run f-run" type="button">▶ Chạy</button>' +
@@ -1933,28 +1935,85 @@ function renderBridge(st) {
   renderChatFab(st);
   renderTemplates(st.templates || []);
   renderReplyForm(st.replyForm || { enabled: false, text: '' });
-  // Trạng thái job HỎI TỪ KHÓA gửi từ tab 🔑 Từ khóa: cập nhật tại chỗ
-  // ở kwAskMsg theo job đang theo dõi — giao diện Ở NGUYÊN tab Từ khóa,
-  // không chuyển sub-tab (yêu cầu cứng bản 2026.12.10-12).
-  if (kwAskJobId) {
-    var kj = claudeJobStatus(st, kwAskJobId);
-    var kmEl = $('kwAskMsg');
-    if (kj && kmEl) {
-      if (kj.status === 'queued') kmEl.innerHTML = '<span class="muted">⏳ Đang chờ Muse trả lời…</span>';
-      else if (kj.status === 'running') kmEl.innerHTML = '<span class="muted">⏳ Muse đang trả lời…</span>';
-      else if (kj.status === 'error') { kmEl.innerHTML = '<span class="no">✘ ' + esc(trunc(kj.error || ('Lỗi: ' + (kj.errorType || 'không rõ')), 140)) + '</span>'; kwAskJobId = null; }
-      else if (kj.status === 'done') { kmEl.innerHTML = '<span class="ok">✔ Xong — khối từ khóa ở ngay bên dưới.</span>'; kwAskJobId = null; }
-    }
-  }
   var hist = st.history || [];
   updateKwBadge(hist);
   var last = hist.length ? hist[hist.length - 1] : null;
   var sig = hist.length + '|' + (last ? (last.at + ':' + last.role + ':' + (last.jobId || '')) : '') +
     '|' + (st.queueLength || 0) + '|' + (st.runningCount || 0);
-  if (sig === claudeSig) return;
-  claudeSig = sig;
-  renderClaudeChat(st, hist);
-  renderClaudeKeywords(st, hist);
+  if (sig !== claudeSig) {
+    claudeSig = sig;
+    renderClaudeChat(st, hist);
+    renderClaudeKeywords(st, hist);
+  }
+  // Trạng thái job hỏi từ khóa / đào sâu cập nhật SAU khi khối đã render
+  // (bản -14): dòng "Xong — khối từ khóa ở ngay bên dưới" chỉ hiện khi
+  // khối THẬT SỰ đã có trong tab Từ khóa; tách được 0 từ khóa thì báo
+  // đúng sự thật thay vì báo Xong sai như bản -13.
+  updateKwAskStatus(st, hist);
+  updateDdStatus(st, hist);
+}
+
+function bridgeHistEntry(hist, jobId) {
+  for (var i = hist.length - 1; i >= 0; i--) {
+    if (hist[i].role === 'assistant' && hist[i].jobId === jobId) return hist[i];
+  }
+  return null;
+}
+
+// Trạng thái job HỎI TỪ KHÓA gửi từ tab 🔑 Từ khóa: cập nhật tại chỗ ở
+// kwAskMsg theo job đang theo dõi — giao diện Ở NGUYÊN tab Từ khóa,
+// không chuyển sub-tab. Job có thể đã rơi khỏi danh sách jobs gần nhất
+// thì chốt trạng thái theo mục lịch sử của chính job đó.
+function updateKwAskStatus(st, hist) {
+  if (!kwAskJobId) return;
+  var kmEl = $('kwAskMsg');
+  if (!kmEl) return;
+  var kj = claudeJobStatus(st, kwAskJobId);
+  var he = bridgeHistEntry(hist, kwAskJobId);
+  if (kj && kj.status === 'queued') { kmEl.innerHTML = '<span class="muted">⏳ Đang chờ Muse trả lời…</span>'; return; }
+  if (kj && kj.status === 'running') { kmEl.innerHTML = '<span class="muted">⏳ Muse đang trả lời…</span>'; return; }
+  if ((kj && kj.status === 'error') || (he && he.ok === false)) {
+    var errTxt = (kj && kj.error) || (he && he.text) || 'không rõ';
+    kmEl.innerHTML = '<span class="no">✘ ' + esc(trunc(String(errTxt).replace(/^⚠\s*/, ''), 140)) + '</span>';
+    kwAskJobId = null;
+    return;
+  }
+  if ((kj && kj.status === 'done') || he) {
+    var n = he ? (he.keywords || []).length : (kj.keywordCount || 0);
+    if (n > 0 && !(claudeKwByJob[kwAskJobId] || []).length) renderClaudeKeywords(st, hist);
+    if (n > 0 && (claudeKwByJob[kwAskJobId] || []).length) {
+      kmEl.innerHTML = '<span class="ok">✔ Xong — ' + n + ' từ khóa, khối từ khóa ở ngay bên dưới.</span>';
+    } else {
+      kmEl.innerHTML = '<span class="no">⚠ Muse đã trả lời nhưng không tách được từ khóa nào — xem câu trả lời ở tab Chat, hoặc hỏi lại rõ hơn (mỗi dòng 1 từ khóa).</span>';
+    }
+    kwAskJobId = null;
+  }
+}
+
+// Trạng thái job ĐÀO SÂU: chỉ chốt khi xong/lỗi (dòng chờ đã hiện lúc
+// bấm nút). Khối đào sâu nằm PHÍA TRÊN form Đào sâu (dưới khung hỏi).
+function updateDdStatus(st, hist) {
+  if (!ddJobId) return;
+  var dmEl = $('ddMsg');
+  if (!dmEl) return;
+  var dj = claudeJobStatus(st, ddJobId);
+  var he = bridgeHistEntry(hist, ddJobId);
+  if ((dj && dj.status === 'error') || (he && he.ok === false)) {
+    var errTxt = (dj && dj.error) || (he && he.text) || 'không rõ';
+    dmEl.innerHTML = '<span class="no">✘ Đào sâu lỗi: ' + esc(trunc(String(errTxt).replace(/^⚠\s*/, ''), 140)) + '</span>';
+    ddJobId = null;
+    return;
+  }
+  if ((dj && dj.status === 'done') || he) {
+    var n = he ? (he.keywords || []).length : (dj.keywordCount || 0);
+    if (n > 0 && !(claudeKwByJob[ddJobId] || []).length) renderClaudeKeywords(st, hist);
+    if (n > 0 && (claudeKwByJob[ddJobId] || []).length) {
+      dmEl.innerHTML = '<span class="ok">✔ Đào sâu xong — ' + n + ' từ khóa, khối từ khóa ở phía trên.</span>';
+    } else {
+      dmEl.innerHTML = '<span class="no">⚠ Muse đã trả lời nhưng không tách được từ khóa nào — xem câu trả lời ở tab Chat, hoặc đào sâu lại.</span>';
+    }
+    ddJobId = null;
+  }
 }
 
 // Tab 💬 Chat: CHỈ bong bóng hội thoại. Khối từ khóa đầy đủ (chip + chọn
@@ -2091,13 +2150,14 @@ $('btnDeepdive').onclick = function () {
   $('ddMsg').innerHTML = '<span class="muted">Đang xếp job đào sâu "' + esc(seed) + '" vào hàng đợi…</span>';
   post('/api/muse-bridge/enqueue', { type: 'deepdive', seed: seed, count: n }).then(function (r) {
     if (r && !r.ok) { $('ddMsg').innerHTML = '<span class="no">✘ ' + esc(r.error || 'Không xếp job đào sâu được') + '</span>'; return; }
+    if (r && r.jobId) ddJobId = r.jobId;
     if (r && r.apiState && r.apiState !== 'ok') {
       $('ddMsg').innerHTML = '<span class="no">⚠ Đã xếp job đào sâu "' + esc(seed) + '" vào hàng đợi, NHƯNG chưa kết nối được Muse2API — job sẽ CHỜ tới khi kết nối xong (demo tự chạy Muse2API ngầm; xem trạng thái ở tab 🧰 Công cụ).</span>';
       claudeSig = '';
       refreshBridge();
       return;
     }
-    $('ddMsg').innerHTML = '<span class="ok">✔ Đã xếp job đào sâu "' + esc(seed) + '" — kết quả sẽ hiện ngay tại tab này (khối bên dưới) khi Muse trả lời xong.</span>';
+    $('ddMsg').innerHTML = '<span class="muted">⏳ Đang đào sâu "' + esc(seed) + '" — kết quả sẽ hiện ngay tại tab này (khối từ khóa phía trên) khi Muse trả lời xong.</span>';
     claudeSig = '';
     refreshBridge();
   }).catch(function (e) { $('ddMsg').innerHTML = '<span class="no">✘ ' + esc((e && e.message) || 'Không gọi được server demo') + '</span>'; });
@@ -2175,6 +2235,7 @@ $('claudeInput').addEventListener('keydown', function (e) {
 // (renderBridge cập nhật theo kwAskJobId), khối từ khóa trích xong hiện
 // ngay bên dưới như khi hỏi từ tab Chat.
 var kwAskJobId = null;
+var ddJobId = null; // job đào sâu đang theo dõi để chốt dòng trạng thái ddMsg khi xong
 function kwEnqueue(prompt) {
   var km = $('kwAskMsg');
   if (km) km.innerHTML = '<span class="muted">⏳ Đang xếp vào hàng đợi…</span>';

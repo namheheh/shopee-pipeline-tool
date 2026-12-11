@@ -30,7 +30,10 @@ var STATE_DIR = path.join(ROOT, 'state');
 // URL API check ảnh — ghi đè bằng biến môi trường IMAGE_API_URL khi cần
 // test với mock cục bộ (cùng kiểu với PARTNER_API_BASE / SHOPEE_API_BASE).
 var IMAGE_API = process.env.IMAGE_API_URL || 'https://apicheckvideoshopee.videoshopee.com/api/shopee/batch-analyze-images';
-var CHECK_CONCURRENCY_DEFAULT = 5; // số luồng check ảnh mặc định — chọn được 1..20 trong từng cụm
+var CHECK_CONCURRENCY_DEFAULT = 5; // số luồng check ảnh mặc định — chọn được 1..50 trong từng cụm (nâng trần bản -14)
+var CHECK_CONCURRENCY_MAX = 50;
+var CRAWL_CONCURRENCY_DEFAULT = 3; // từ khóa cào song song mặc định — chọn được 1..20 (nâng trần bản -14)
+var CRAWL_CONCURRENCY_MAX = 20;
 var CHECK_TIMEOUT_MS = 60000;
 var CHECK_ATTEMPTS = 2;
 var MAX_CONSECUTIVE_NET_FAIL = 5; // lỗi mạng liên tiếp nhiều lần -> coi là lỗi công đoạn, dừng để chạy tiếp sau
@@ -1032,19 +1035,30 @@ async function checkOne(url) {
   return { ok: false, network: true, error: lastErr || 'Lỗi không rõ' };
 }
 
-// Số luồng check ảnh song song do người dùng chọn trong cụm luồng (1..20)
-// Số từ khóa cào SONG SONG trong 1 luồng (1–5, mặc định 3 — luồng cũ
-// chưa có trường này cũng mặc định 3).
-function crawlConcurrency(t) {
-  var n = Number(t.state.input && t.state.input.crawlConcurrency);
-  if (!isFinite(n) || n <= 0) return 3;
-  return Math.max(1, Math.min(5, Math.floor(n)));
+// Kẹp giá trị song song về biên hợp lệ: số hữu hạn ngoài biên bị kẹp
+// (0 -> 1, quá trần -> trần); không phải số -> giá trị dự phòng.
+function clampCrawlConcurrency(v, fallback) {
+  var n = Number(v);
+  if (!isFinite(n)) return fallback;
+  return Math.max(1, Math.min(CRAWL_CONCURRENCY_MAX, Math.floor(n)));
+}
+function clampCheckConcurrency(v, fallback) {
+  var n = Number(v);
+  if (!isFinite(n)) return fallback;
+  return Math.max(1, Math.min(CHECK_CONCURRENCY_MAX, Math.floor(n)));
 }
 
+// Số từ khóa cào SONG SONG trong 1 luồng (1–20, mặc định 3 — luồng cũ
+// chưa có trường này cũng mặc định 3; giá trị đã lưu cũ vẫn hợp lệ).
+function crawlConcurrency(t) {
+  if (!t.state.input || t.state.input.crawlConcurrency === undefined) return CRAWL_CONCURRENCY_DEFAULT;
+  return clampCrawlConcurrency(t.state.input.crawlConcurrency, CRAWL_CONCURRENCY_DEFAULT);
+}
+
+// Số luồng check ảnh song song do người dùng chọn trong cụm luồng (1..50)
 function checkConcurrency(t) {
-  var n = Number(t.state.input && t.state.input.checkConcurrency);
-  if (!isFinite(n) || n <= 0) return CHECK_CONCURRENCY_DEFAULT;
-  return Math.max(1, Math.min(20, Math.floor(n)));
+  if (!t.state.input || t.state.input.checkConcurrency === undefined) return CHECK_CONCURRENCY_DEFAULT;
+  return clampCheckConcurrency(t.state.input.checkConcurrency, CHECK_CONCURRENCY_DEFAULT);
 }
 
 // Tiêu chí "đạt" mức C: image_count >= 1 VÀ có mô tả sản phẩm
@@ -1628,62 +1642,123 @@ function cleanKwText(s) {
   return String(s || '').replace(/\*\*/g, '').replace(/__/g, '').replace(/^["'`“”]+|["'`“”]+$/g, '').trim();
 }
 
-// Trích DANH SÁCH TỪ KHÓA từ text trả lời của Muse: nhận các dòng dạng
-// danh sách đánh số "1. xxx" / "1) xxx" hoặc gạch đầu dòng "- xxx" / "• xxx"
-// / "* xxx". Bỏ dòng không khớp; khử trùng không phân biệt hoa thường.
+// Dòng GIẢI THÍCH mở đầu/kết thúc mà Muse hay kèm theo danh sách từ
+// khóa (dù prompt đã dặn chỉ trả danh sách) — nhận diện theo cụm từ để
+// KHÔNG biến chúng thành "từ khóa" trong khối. Chỉ dùng cho parser từ
+// khóa (job xin từ khóa + đào sâu), không áp cho chat thường.
+function isKeywordExplanationLine(s) {
+  var t = ' ' + String(s || '').toLowerCase().replace(/\s+/g, ' ').trim() + ' ';
+  var phrases = [
+    'dưới đây', 'đây là danh sách', 'danh sách từ khóa', 'danh sách các từ khóa',
+    'các từ khóa sau', 'từ khóa sau đây', 'hy vọng', 'chúc bạn', 'bạn có thể',
+    'nếu bạn', 'lưu ý', 'vui lòng', 'cảm ơn bạn', 'mình gợi ý', 'tôi gợi ý',
+    'here are', 'here is', "here's", 'below are', 'below is', 'this list',
+    'these keywords', 'the following keywords', 'i hope', 'let me know',
+    'feel free', 'you can use', 'note:', 'please note'
+  ];
+  for (var i = 0; i < phrases.length; i++) if (t.indexOf(phrases[i]) !== -1) return true;
+  return /^\s*(bạn|tôi|mình|chúng ta|nếu|khi|vì|nên|hãy|cảm ơn|chúc|hy vọng|you|i|we|please|thanks|thank you)\b/.test(t.trim());
+}
+
+// Một dòng TRƠN (không đánh số, không gạch đầu dòng) có phải là 1 từ
+// khóa không? Muse rất hay trả danh sách trơn mỗi dòng 1 từ khóa bất
+// chấp prompt xin đánh số (lỗi thật bản -13: list trơn bị parser cũ bỏ
+// sạch -> khối từ khóa rỗng). Tiêu chí: ngắn (<= 90 ký tự, <= 10 từ),
+// không dấu câu kết câu, không dấu hai chấm, không phải câu giải thích.
+function plainKeywordCandidate(rawLine) {
+  var line = String(rawLine || '').trim().replace(/^>\s*/, '');
+  if (!line || /^```/.test(line) || /^#{1,6}\s/.test(line)) return null;
+  if (/^\|?[\s:|-]+$/.test(line)) return null; // dòng kẻ bảng markdown
+  var kw = cleanKwText(line).replace(/[,;.]+$/, '').trim();
+  if (kw.length < 2 || kw.length > 90) return null;
+  if (kw.split(/\s+/).length > 10) return null;
+  if (/[:.!?]/.test(kw)) return null; // câu văn / nhãn "xxx:" — không phải từ khóa
+  if (isKeywordExplanationLine(kw)) return null;
+  return kw;
+}
+
+// Trích DANH SÁCH TỪ KHÓA từ text trả lời của Muse cho job XIN TỪ
+// KHÓA (gửi từ tab 🔑 Từ khóa) và fallback đào sâu: nhận CẢ 3 dạng —
+// đánh số "1. xxx" / "1) xxx", gạch đầu dòng "- xxx" / "• xxx" /
+// "* xxx", và LIST TRƠN mỗi dòng 1 từ khóa — kể cả lẫn vài dòng giải
+// thích ở đầu/cuối (bị lọc bởi plainKeywordCandidate) và list ngăn
+// bằng dấu phẩy trên 1 dòng. Khử trùng không phân biệt hoa thường.
+// Chat thường KHÔNG gọi hàm này (xem finishBridgeJob).
 function extractKeywords(text) {
   var out = [], seen = {};
-  String(text || '').split(/\r?\n/).forEach(function (line) {
-    var m = /^\s*\d{1,3}\s*[.)]\s+(.+?)\s*$/.exec(line) || /^\s*[-•*]\s+(.+?)\s*$/.exec(line);
-    if (!m) return;
-    var kw = cleanKwText(m[1]);
+  function push(kw) {
     if (!kw || kw.length > 120) return;
     var key = kw.toLowerCase();
     if (seen[key]) return;
     seen[key] = true;
     out.push(kw);
+  }
+  String(text || '').split(/\r?\n/).forEach(function (line) {
+    var m = /^\s*\d{1,3}\s*[.)]\s+(.+?)\s*$/.exec(line) || /^\s*[-•*]\s+(.+?)\s*$/.exec(line);
+    if (m) { push(cleanKwText(m[1]).replace(/[,;.]+$/, '').trim()); return; }
+    var trimmed = String(line || '').trim();
+    // List ngăn bằng dấu phẩy trên 1 dòng: "kw1, kw2, kw3, kw4" — chỉ
+    // nhận khi MỌI đoạn đều là ứng viên từ khóa ngắn (tránh nuốt câu văn).
+    if ((trimmed.match(/,/g) || []).length >= 3 && !isKeywordExplanationLine(trimmed)) {
+      var parts = trimmed.split(',').map(function (p) { return plainKeywordCandidate(p); });
+      if (parts.length >= 4 && parts.every(function (p) { return !!p; })) {
+        parts.forEach(push);
+        return;
+      }
+    }
+    push(plainKeywordCandidate(line));
   });
   return out;
 }
 
 // Parser kết quả ĐÀO SÂU TỪ KHÓA: nhận diện dòng HEADER NHÓM — bắt đầu
 // bằng "## " (hoặc #..####), hoặc dòng in đậm "**...**", hoặc dòng kết
-// thúc bằng ":" mà không phải mục đánh số — và các mục từ khóa đánh số /
-// gạch đầu dòng bên dưới nó. Trả { groups: [{ group, keywords[] }], flat }.
-// Dòng lạc không khớp format nào bị BỎ QUA. Nếu KHÔNG thấy header nhóm
-// nào -> fallback: 1 nhóm duy nhất "Tất cả" bằng parser phẳng như chat
-// thường. Khử trùng toàn cục không phân biệt hoa thường (giữ lần đầu).
+// thúc bằng ":" mà không phải mục đánh số — và các mục từ khóa bên dưới
+// nó ở CẢ 3 dạng: đánh số, gạch đầu dòng, LIST TRƠN mỗi dòng 1 từ khóa
+// (Muse hay trả list trơn dưới header). Dòng giải thích mở đầu trước
+// header đầu tiên bị bỏ qua. Nếu KHÔNG thấy header nhóm nào -> fallback:
+// 1 nhóm duy nhất "Tất cả" bằng parser phẳng extractKeywords (cũng
+// nhận list trơn). Khử trùng toàn cục không phân biệt hoa thường.
 function parseGroupedKeywords(text) {
   var groups = [], current = null, seen = {}, flat = [], sawHeader = false;
   function ensureGroup(name) {
     current = { group: name, keywords: [] };
     groups.push(current);
   }
-  String(text || '').split(/\r?\n/).forEach(function (rawLine) {
+  function headerTitle(line) {
+    var hm = /^#{1,4}\s+(.+?)\s*$/.exec(line);
+    if (hm) return cleanKwText(hm[1]);
+    var bm = /^\*\*(.+?)\*\*:?\s*$/.exec(line);
+    if (bm) return cleanKwText(bm[1]);
+    if (/^[^:\d][^:]{1,58}:$/.test(line)) {
+      var t = cleanKwText(line.slice(0, -1));
+      // "Dưới đây là danh sách từ khóa:" là câu mở đầu, KHÔNG phải tên nhóm.
+      if (!isKeywordExplanationLine(t)) return t;
+    }
+    return null;
+  }
+  var lines = String(text || '').split(/\r?\n/);
+  var hasHeader = lines.some(function (l) { return !!headerTitle(String(l || '').trim()); });
+  function addKw(kw) {
+    if (!kw || kw.length > 120) return;
+    var key = kw.toLowerCase();
+    if (seen[key]) return;
+    seen[key] = true;
+    if (!current) ensureGroup('Tất cả');
+    current.keywords.push(kw);
+    flat.push(kw);
+  }
+  lines.forEach(function (rawLine) {
     var line = String(rawLine || '').trim();
     if (!line) return;
     var im = /^\d{1,3}\s*[.)]\s+(.+?)\s*$/.exec(line) || /^[-•*]\s+(.+?)\s*$/.exec(line);
-    if (im) {
-      var kw = cleanKwText(im[1]);
-      if (!kw || kw.length > 120) return;
-      var key = kw.toLowerCase();
-      if (seen[key]) return;
-      seen[key] = true;
-      if (!current) ensureGroup('Tất cả');
-      current.keywords.push(kw);
-      flat.push(kw);
-      return;
-    }
-    var title = null;
-    var hm = /^#{1,4}\s+(.+?)\s*$/.exec(line);
-    if (hm) title = cleanKwText(hm[1]);
-    else {
-      var bm = /^\*\*(.+?)\*\*:?\s*$/.exec(line);
-      if (bm) title = cleanKwText(bm[1]);
-      else if (/^[^:\d][^:]{1,58}:$/.test(line)) title = cleanKwText(line.slice(0, -1));
-    }
-    if (title) { sawHeader = true; ensureGroup(title); }
-    // dòng lạc (không phải mục từ khóa, không phải header nhóm) -> bỏ qua
+    if (im) { addKw(cleanKwText(im[1]).replace(/[,;.]+$/, '').trim()); return; }
+    var title = headerTitle(line);
+    if (title) { sawHeader = true; ensureGroup(title); return; }
+    // Dòng trơn: là từ khóa khi đã ở trong 1 nhóm, hoặc khi toàn bài
+    // không có header nào (list phẳng). Trước header đầu tiên thì đó là
+    // câu mở đầu -> bỏ qua.
+    if (current || !hasHeader) addKw(plainKeywordCandidate(line));
   });
   groups = groups.filter(function (g) { return g.keywords.length > 0; });
   if (!sawHeader) {
@@ -2832,9 +2907,17 @@ function finishBridgeJob(job, ok, text, errInfo) {
     var parsedDd = parseGroupedKeywords(job.text);
     job.groups = parsedDd.groups;
     job.keywords = parsedDd.flat;
-  } else {
+  } else if (ok && job.wrap === 'keywords') {
+    // Job XIN TỪ KHÓA gửi từ tab 🔑 Từ khóa: trích từ khóa (kể cả list
+    // trơn) để khối hiện NGAY trong tab Từ khóa — yêu cầu cứng: hỏi từ
+    // tab Từ khóa thì từ khóa về tab Từ khóa.
     job.groups = null;
-    job.keywords = ok ? extractKeywords(job.text) : [];
+    job.keywords = extractKeywords(job.text);
+  } else {
+    // Chat thường ở tab 💬 Chat: KHÔNG trích từ khóa, không tạo khối —
+    // câu trả lời chỉ nằm trong lịch sử chat như một tin nhắn thường.
+    job.groups = null;
+    job.keywords = [];
   }
   job.status = ok ? 'done' : 'error';
   job.finishedAt = new Date().toISOString();
@@ -2846,6 +2929,7 @@ function finishBridgeJob(job, ok, text, errInfo) {
     keywords: job.keywords,
     groups: job.groups || null,
     type: job.type || 'chat',
+    wrap: job.wrap || '',
     seed: job.seed || null
   });
   if (bridge.history.length > 120) bridge.history = bridge.history.slice(-120);
@@ -3011,7 +3095,7 @@ function bridgePublicStatus() {
     jobs: bridge.jobs.slice(-10).map(function (j) {
       return {
         id: j.id, prompt: j.displayPrompt || j.prompt, status: j.status,
-        type: j.type || 'chat', seed: j.seed || null,
+        type: j.type || 'chat', wrap: j.wrap || '', seed: j.seed || null,
         createdAt: j.createdAt, startedAt: j.startedAt, finishedAt: j.finishedAt,
         ok: j.ok, error: j.error || '', errorType: j.errorType || '',
         keywordCount: (j.keywords || []).length,
@@ -4088,8 +4172,8 @@ var server = http.createServer(async function (req, res) {
         minCommission: Math.max(0, Number(b.minCommission) || 0),
         productType: productType,
         checkLimit: Math.max(0, Number(b.checkLimit) || 0),
-        checkConcurrency: isFinite(checkConc) && checkConc > 0 ? Math.max(1, Math.min(20, Math.floor(checkConc))) : CHECK_CONCURRENCY_DEFAULT,
-        crawlConcurrency: isFinite(crawlConc) && crawlConc > 0 ? Math.max(1, Math.min(5, Math.floor(crawlConc))) : 3,
+        checkConcurrency: clampCheckConcurrency(checkConc, CHECK_CONCURRENCY_DEFAULT),
+        crawlConcurrency: clampCrawlConcurrency(crawlConc, CRAWL_CONCURRENCY_DEFAULT),
         maxProducts: t.maxProducts
       };
       addLog(t, 'Tạo phiên mới: ' + keywords.length + ' từ khóa, maxProducts=' + t.maxProducts + ' (theo cấu hình của luồng).');
@@ -4106,12 +4190,12 @@ var server = http.createServer(async function (req, res) {
       if (!rt.state.input) return sendJson(res, 400, { ok: false, error: threadLabel(rt) + ' chưa có phiên nào để chạy tiếp.' });
       if (rt.state.finished) return sendJson(res, 400, { ok: false, error: 'Phiên của ' + threadLabel(rt) + ' đã hoàn tất.' });
       var rConc = Number(rb.checkConcurrency);
-      if (isFinite(rConc) && rConc > 0) {
-        rt.state.input.checkConcurrency = Math.max(1, Math.min(20, Math.floor(rConc)));
+      if (rb.checkConcurrency !== undefined && isFinite(rConc)) {
+        rt.state.input.checkConcurrency = clampCheckConcurrency(rConc, CHECK_CONCURRENCY_DEFAULT);
       }
       var rCrawlConc = Number(rb.crawlConcurrency);
-      if (isFinite(rCrawlConc) && rCrawlConc > 0) {
-        rt.state.input.crawlConcurrency = Math.max(1, Math.min(5, Math.floor(rCrawlConc)));
+      if (rb.crawlConcurrency !== undefined && isFinite(rCrawlConc)) {
+        rt.state.input.crawlConcurrency = clampCrawlConcurrency(rCrawlConc, CRAWL_CONCURRENCY_DEFAULT);
       }
       rt.state.stage = 'running';
       rt.state.error = '';
@@ -4155,11 +4239,11 @@ var server = http.createServer(async function (req, res) {
         }
         ust.input.keywords = kws;
         ust.input.maxProducts = ut.maxProducts;
-        if (isFinite(crawlConcIn) && crawlConcIn > 0) ust.input.crawlConcurrency = Math.max(1, Math.min(5, Math.floor(crawlConcIn)));
+        if (ub2.crawlConcurrency !== undefined && isFinite(crawlConcIn)) ust.input.crawlConcurrency = clampCrawlConcurrency(crawlConcIn, CRAWL_CONCURRENCY_DEFAULT);
         if (ub2.minSold !== undefined) ust.input.minSold = Math.max(0, Number(ub2.minSold) || 0);
         if (ub2.minCommission !== undefined) ust.input.minCommission = Math.max(0, Number(ub2.minCommission) || 0);
         if (ub2.productType !== undefined && ['Nội địa', 'Ngoài nước (CB)', 'Cả hai'].indexOf(ub2.productType) !== -1) ust.input.productType = ub2.productType;
-        if (isFinite(concIn) && concIn > 0) ust.input.checkConcurrency = Math.max(1, Math.min(20, Math.floor(concIn)));
+        if (ub2.checkConcurrency !== undefined && isFinite(concIn)) ust.input.checkConcurrency = clampCheckConcurrency(concIn, CHECK_CONCURRENCY_DEFAULT);
         // Reset bước cào + lọc + cờ check.done/hoàn tất; check.results GIỮ NGUYÊN
         ust.crawl = emptyState().crawl;
         ust.filter = { done: false, funnel: null, products: [] };
@@ -4191,7 +4275,7 @@ var server = http.createServer(async function (req, res) {
       if (!ust.input || !ust.filter.done) {
         return sendJson(res, 400, { ok: false, error: threadLabel(ut) + ' chưa có kết quả lọc để check ảnh — hãy chạy lọc trước.' });
       }
-      if (isFinite(concIn) && concIn > 0) ust.input.checkConcurrency = Math.max(1, Math.min(20, Math.floor(concIn)));
+      if (ub2.checkConcurrency !== undefined && isFinite(concIn)) ust.input.checkConcurrency = clampCheckConcurrency(concIn, CHECK_CONCURRENCY_DEFAULT);
       // Thử lại link từng check LỖI: xóa kết quả ok=false để stageCheck
       // check lại các link đó; link đã có kết quả thật giữ nguyên.
       var retryN = 0;
