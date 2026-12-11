@@ -284,7 +284,7 @@ trong trang quản trị Muse2API.
 - Panel popup rộng ~400px × cao ~600px; nút **⛶** phóng to panel (~720px × 88vh) để thao tác với
   list từ khóa / đào sâu cho thoải mái, bấm lại để thu về. Trên màn hình nhỏ (≤640px) panel chiếm
   gần toàn màn hình.
-- Bên trong panel có **3 tab con** (chuyển qua lại không tải lại trang, tab đang chọn được nhớ qua F5):
+- Bên trong panel có **4 tab con** (chuyển qua lại không tải lại trang, tab đang chọn được nhớ qua F5):
   - **💬 Chat**: lịch sử chat + hàng chip câu hỏi mẫu (cuộn ngang) ngay trên ô nhập + nút Gửi.
     Khi chưa kết nối được Muse2API, đầu tab hiện **dòng cảnh báo đỏ** — prompt
     gửi lúc này **vẫn được xếp hàng đợi** (không bị nuốt mất) và sẽ tự chạy
@@ -296,6 +296,11 @@ trong trang quản trị Muse2API.
     **Đào sâu từ khóa**. Hỏi từ tab này (gõ tự do/Đào sâu) thì khối từ khóa hiện **ngay tại
     tab này** khi Muse trả lời xong.
     Khi có khối từ khóa mới về mà bạn đang ở tab khác, tab này hiện **huy hiệu đỏ ghi số khối mới**.
+  - **⚡ Tự động**: bấm **⚡ Tạo từ khóa tự động** là Muse tự tạo từ khóa Shopee SG
+    (điền **chủ đề** nếu muốn, để trống thì Muse tự chọn ngành đang hot; chọn
+    **số từ khóa** và **Luồng đích**) rồi demo **tự nhập vào ô từ khóa** của Luồng
+    đó — nối thêm, khử trùng, tối đa 20 từ trong ô. Khối từ khóa vẫn hiện ở tab
+    🔑 Từ khóa như thường.
   - **🧰 Công cụ**: khối **🔌 Muse2API** — dòng trạng thái tiến trình (demo
     tự chạy ngầm + tự sinh key), nút **▶ Khởi động** / **↻ Khởi động lại**,
     nút **🌐 Mở trang quản trị Muse2API** (nơi đăng nhập tài khoản Muse

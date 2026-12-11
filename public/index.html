@@ -331,6 +331,7 @@
   <div class="claude-subtabs">
     <button type="button" class="csub-btn active" data-subtab="chat">💬 Chat</button>
     <button type="button" class="csub-btn" data-subtab="kw">🔑 Từ khóa <span class="csub-badge" id="kwBadge"></span></button>
+    <button type="button" class="csub-btn" data-subtab="auto">⚡ Tự động</button>
     <button type="button" class="csub-btn" data-subtab="tools">🧰 Công cụ</button>
   </div>
   <div class="cpane active" id="cpane-chat">
@@ -378,6 +379,26 @@
           <button class="btn-run btn-small" id="btnDeepdive" type="button">🔍 Đào sâu</button>
         </div>
         <div class="muted" id="ddMsg" style="min-height:16px; margin-top:6px"></div>
+      </div>
+    </div>
+  </div>
+  <div class="cpane" id="cpane-auto">
+    <div class="claude-scroll">
+      <div class="tpl-block" style="margin-top:0">
+        <div style="font-size:13.5px; font-weight:700; margin-bottom:6px">⚡ Từ khóa tự động</div>
+        <div class="muted" style="margin-bottom:8px">Bấm nút là Muse tự tạo từ khóa Shopee SG rồi <b>tự nhập vào ô từ khóa</b> của Luồng đã chọn (nối thêm, khử trùng, tối đa 20 từ trong ô).</div>
+        <label style="font-size:12.5px; color:#aeb8c4">Chủ đề (để trống = Muse tự chọn ngành đang hot ở SG)</label>
+        <input id="autoTopic" placeholder="VD: đồ gia dụng nhà bếp" style="width:100%; margin:3px 0 8px">
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end">
+          <label style="font-size:12.5px; color:#aeb8c4">Số từ khóa
+            <input id="autoCount" type="number" min="5" max="50" step="1" value="20" style="width:84px; display:block; margin-top:3px"></label>
+          <label style="flex:1; min-width:128px; font-size:12.5px; color:#aeb8c4">Nhập vào Luồng
+            <select id="autoTarget" style="width:100%; margin-top:3px"></select></label>
+        </div>
+        <div class="btns" style="margin-top:10px">
+          <button class="btn-run" id="btnAutoKw" type="button" style="flex:1">⚡ Tạo từ khóa tự động</button>
+        </div>
+        <div class="muted" id="autoMsg" style="min-height:16px; margin-top:6px"></div>
       </div>
     </div>
   </div>
@@ -1441,7 +1462,7 @@ var PANEL_SIZE_KEY = 'shopeeClaudePanelSizeV1';
 var SUBTAB_KEY = 'shopeeClaudeSubTabV1';
 var KW_SEEN_KEY = 'shopeeClaudeKwSeenV1';
 var lastBridgeStatus = null;   // status bridge gần nhất (renderBridge cập nhật)
-var currentSubTab = 'chat';    // 'chat' | 'kw' | 'tools'
+var currentSubTab = 'chat';    // 'chat' | 'kw' | 'auto' | 'tools'
 var seenKwJobs = [];           // jobId đã có khối từ khóa mà người dùng ĐÃ THẤY (cho badge tab Từ khóa)
 try {
   seenKwJobs = JSON.parse(localStorage.getItem(KW_SEEN_KEY) || '[]');
@@ -1465,12 +1486,13 @@ function selectClaudeSubTab(name, save) {
   Array.prototype.forEach.call(document.querySelectorAll('.csub-btn'), function (b) {
     b.classList.toggle('active', b.getAttribute('data-subtab') === name);
   });
-  ['chat', 'kw', 'tools'].forEach(function (n) {
+  ['chat', 'kw', 'auto', 'tools'].forEach(function (n) {
     var el = $('cpane-' + n);
     if (el) el.classList.toggle('active', n === name);
   });
   if (save !== false) { try { localStorage.setItem(SUBTAB_KEY, name); } catch (e) {} }
   if (name === 'kw' && lastBridgeStatus) updateKwBadge(lastBridgeStatus.history || []);
+  if (name === 'auto') refreshAutoTargets();
   if (name === 'chat') { var sc2 = $('claudeScroll'); if (sc2) sc2.scrollTop = sc2.scrollHeight; }
 }
 Array.prototype.forEach.call(document.querySelectorAll('.csub-btn'), function (b) {
@@ -1492,7 +1514,7 @@ $('btnClaudeExpand').onclick = function () {
     sub = localStorage.getItem(SUBTAB_KEY);
   } catch (e) {}
   if (size === 'large') $('claudePanel').classList.add('large');
-  if (sub === 'kw' || sub === 'tools' || sub === 'chat') selectClaudeSubTab(sub, false);
+  if (sub === 'kw' || sub === 'auto' || sub === 'tools' || sub === 'chat') selectClaudeSubTab(sub, false);
   if (open === '1') $('claudePanel').classList.add('open');
 })();
 
@@ -1974,6 +1996,7 @@ function renderBridge(st) {
   // đúng sự thật thay vì báo Xong sai như bản -13.
   updateKwAskStatus(st, hist);
   updateDdStatus(st, hist);
+  updateAutoStatus(st, hist);
 }
 
 function bridgeHistEntry(hist, jobId) {
@@ -2341,6 +2364,93 @@ $('kwCustomPresets').addEventListener('click', function (ev) {
   var runId = el.getAttribute('data-tpl-run');
   if (runId && claudeTplById[runId]) kwEnqueue(claudeTplById[runId].prompt);
 });
+
+// ---- ⚡ TỪ KHÓA TỰ ĐỘNG (bản 2026.12.10-15) ----
+// Tab con nằm giữa 🔑 Từ khóa và 🧰 Công cụ: bấm 1 nút -> Muse tự tạo
+// từ khóa -> demo TỰ NHẬP vào ô từ khóa của Luồng đã chọn (nối thêm,
+// khử trùng, cắt ở tối đa 20 dòng trong ô). Khối từ khóa vẫn hiện ở tab
+// 🔑 Từ khóa như mọi câu hỏi xin từ khóa khác.
+var autoJob = null; // { jobId, tid } đang chờ kết quả để tự nhập vào ô Luồng
+function refreshAutoTargets() {
+  var sel = $('autoTarget');
+  if (!sel) return;
+  var prev = sel.value;
+  sel.innerHTML = clusterList.map(function (c) {
+    return '<option value="' + esc(c.tid || '') + '">' + esc(clusterName(c)) + '</option>';
+  }).join('');
+  var want = prev && clusterByTid(prev) ? prev
+    : (activeCluster && activeCluster.tid) || (clusterList[0] && clusterList[0].tid) || '';
+  if (want) sel.value = want;
+}
+$('btnAutoKw').onclick = function () {
+  refreshAutoTargets();
+  var sel = $('autoTarget');
+  var tid = sel ? sel.value : '';
+  var c = tid ? clusterByTid(tid) : (clusterList[0] || null);
+  var msg = $('autoMsg');
+  if (!c) { if (msg) msg.innerHTML = '<span class="no">✘ Chưa có Luồng nào để nhập từ khóa.</span>'; return; }
+  var n = Math.floor(Number($('autoCount').value) || 20);
+  if (!isFinite(n) || n <= 0) n = 20;
+  n = Math.max(5, Math.min(50, n));
+  $('autoCount').value = n;
+  var topic = $('autoTopic').value.trim();
+  var prompt = 'Tạo cho tôi ' + n + ' từ khóa tìm kiếm Shopee Singapore (tiếng Anh, như người mua thật hay gõ) ' +
+    (topic
+      ? 'về chủ đề: ' + topic + '.'
+      : 'thuộc các ngành hàng đang bán chạy ở Singapore, dễ có hoa hồng affiliate (gia dụng, thiết bị điện, mỹ phẩm, mẹ & bé, phụ kiện…).');
+  if (msg) msg.innerHTML = '<span class="muted">⏳ Đang xếp hàng đợi — Muse tạo xong sẽ tự nhập vào ô từ khóa của ' + esc(clusterName(c)) + '…</span>';
+  claudeEnqueue(prompt, { wrapKeywords: true }).then(function (r) {
+    if (r && r.jobId) autoJob = { jobId: r.jobId, tid: c.tid };
+    else if (msg) msg.innerHTML = '<span class="no">✘ Không xếp được job tạo từ khóa.</span>';
+  }).catch(function () {
+    if (msg) msg.innerHTML = '<span class="no">✘ Không gọi được server demo.</span>';
+  });
+};
+// Chốt kết quả job tự động: xong thì TỰ NHẬP từ khóa vào ô của Luồng đích
+// đúng 1 lần (autoJob bị xóa ngay sau khi xử lý, poll sau không nhập lại).
+function updateAutoStatus(st, hist) {
+  if (!autoJob) return;
+  var msg = $('autoMsg');
+  var job = claudeJobStatus(st, autoJob.jobId);
+  var he = bridgeHistEntry(hist, autoJob.jobId);
+  if (job && (job.status === 'queued' || job.status === 'running')) {
+    if (msg) msg.innerHTML = '<span class="muted">⏳ Muse đang tạo từ khóa…</span>';
+    return;
+  }
+  if ((job && job.status === 'error') || (he && he.ok === false)) {
+    var errTxt = (job && job.error) || (he && he.text) || 'không rõ';
+    if (msg) msg.innerHTML = '<span class="no">✘ ' + esc(trunc(String(errTxt).replace(/^⚠\s*/, ''), 140)) + '</span>';
+    autoJob = null;
+    return;
+  }
+  if ((job && job.status === 'done') || he) {
+    var kws = he ? (he.keywords || []) : [];
+    var c = autoJob.tid ? clusterByTid(autoJob.tid) : (clusterList[0] || null);
+    autoJob = null;
+    if (!kws.length) {
+      if (msg) msg.innerHTML = '<span class="no">⚠ Muse đã trả lời nhưng không tách được từ khóa nào — xem ở tab Chat, hoặc bấm tạo lại.</span>';
+      return;
+    }
+    if (!c) {
+      if (msg) msg.innerHTML = '<span class="no">⚠ Đã tạo ' + kws.length + ' từ khóa nhưng Luồng đích không còn — khối từ khóa nằm ở tab 🔑 Từ khóa, đẩy tay giúp tôi.</span>';
+      return;
+    }
+    var prevCount = kwLineCount(c.els.keywords.value);
+    var m = mergeHotKeywords(c.els.keywords.value, kws);
+    var lines = m.text.split('\n').filter(function (s) { return s.trim(); });
+    var cut = 0;
+    if (lines.length > 20) { cut = lines.length - 20; lines = lines.slice(0, 20); }
+    c.els.keywords.value = lines.join('\n');
+    persistSettings(c);
+    if (msg) {
+      msg.innerHTML = '<span class="ok">✔ Đã tự nhập ' + (lines.length - prevCount) + ' từ khóa vào ô của ' +
+        esc(clusterName(c)) + ' (ô đang có ' + lines.length + '/20' +
+        (m.skipped ? ', bỏ qua ' + m.skipped + ' từ đã có' : '') +
+        (cut ? ', cắt ' + cut + ' từ vượt quá 20' : '') +
+        ').</span> Mở tab ' + esc(clusterName(c)) + ' để xem / bấm Chạy.';
+    }
+  }
+}
 Array.prototype.forEach.call(document.querySelectorAll('#claudePanel [data-preset]'), function (b) {
   b.onclick = function () {
     var p = CLAUDE_PRESETS[b.getAttribute('data-preset')];
