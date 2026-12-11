@@ -30,9 +30,9 @@ var STATE_DIR = path.join(ROOT, 'state');
 // URL API check ảnh — ghi đè bằng biến môi trường IMAGE_API_URL khi cần
 // test với mock cục bộ (cùng kiểu với PARTNER_API_BASE / SHOPEE_API_BASE).
 var IMAGE_API = process.env.IMAGE_API_URL || 'https://apicheckvideoshopee.videoshopee.com/api/shopee/batch-analyze-images';
-var CHECK_CONCURRENCY_DEFAULT = 5; // số luồng check ảnh mặc định — chọn được 1..50 trong từng cụm (nâng trần bản -14)
+var CHECK_CONCURRENCY_DEFAULT = 50; // số luồng check ảnh mặc định — chọn được 1..50 trong từng cụm (mặc định 50 từ bản -19)
 var CHECK_CONCURRENCY_MAX = 50;
-var CRAWL_CONCURRENCY_DEFAULT = 3; // từ khóa cào song song mặc định — chọn được 1..20 (nâng trần bản -14)
+var CRAWL_CONCURRENCY_DEFAULT = 10; // từ khóa cào song song mặc định — chọn được 1..20 (mặc định 10 từ bản -19)
 var CRAWL_CONCURRENCY_MAX = 20;
 var CHECK_TIMEOUT_MS = 60000;
 var CHECK_ATTEMPTS = 2;
@@ -1464,10 +1464,14 @@ async function generateAutoKeywords(t, count, topic) {
   var avoid = recentUsedKeywords(100);
   var loopKws = (t.state.autoLoop && t.state.autoLoop.keywords) || [];
   loopKws.forEach(function (k) { if (avoid.indexOf(k) === -1) avoid.push(k); });
-  var prompt = 'Tạo cho tôi ' + count + ' từ khóa tìm kiếm Shopee Singapore (tiếng Anh, như người mua thật hay gõ) ' +
-    (topic
-      ? 'về chủ đề: ' + topic + '.'
-      : 'thuộc các ngành hàng đang bán chạy ở Singapore, dễ có hoa hồng affiliate (gia dụng, thiết bị điện, mỹ phẩm, mẹ & bé, phụ kiện…).') +
+  // Chủ đề = từ khóa gốc đào sâu, nhiều từ cách nhau bằng |
+  var seeds = String(topic || '').split('|').map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 10);
+  var prompt = (seeds.length
+    ? 'Đào sâu các từ khóa gốc sau thành ' + count + ' từ khóa tìm kiếm Shopee Singapore liên quan (tiếng Anh, như người mua thật hay gõ, gồm cả long-tail cụ thể): ' +
+      seeds.map(function (s) { return '"' + s + '"'; }).join(', ') +
+      '. Chia đều số từ khóa cho từng từ gốc, không lặp lại chính từ gốc.'
+    : 'Tạo cho tôi ' + count + ' từ khóa tìm kiếm Shopee Singapore (tiếng Anh, như người mua thật hay gõ) ' +
+      'thuộc các ngành hàng đang bán chạy ở Singapore, dễ có hoa hồng affiliate (gia dụng, thiết bị điện, mỹ phẩm, mẹ & bé, phụ kiện…).') +
     '\nTUYỆT ĐỐI không tạo từ khóa liên quan tới: ' + bannedKeywords.terms.join(', ') + ' (hàng nhạy cảm/cấm).' +
     (avoid.length
       ? '\nTUYỆT ĐỐI không dùng lại các từ khóa sau (đã dùng trong 30 ngày qua): ' + avoid.slice(0, 120).join(', ') + '.'
@@ -4537,7 +4541,7 @@ var server = http.createServer(async function (req, res) {
         if (!kws.length && ust.input && Array.isArray(ust.input.keywords)) kws = ust.input.keywords.slice();
         if (!kws.length) return sendJson(res, 400, { ok: false, error: 'Chưa nhập từ khóa nào cho ' + threadLabel(ut) + ' để cào lại.' });
         if (!ust.input) {
-          ust.input = { keywords: [], minSold: 0, minCommission: 0, productType: 'Cả hai', checkLimit: 0, checkConcurrency: CHECK_CONCURRENCY_DEFAULT, crawlConcurrency: 3, maxProducts: ut.maxProducts };
+          ust.input = { keywords: [], minSold: 0, minCommission: 0, productType: 'Cả hai', checkLimit: 0, checkConcurrency: CHECK_CONCURRENCY_DEFAULT, crawlConcurrency: CRAWL_CONCURRENCY_DEFAULT, maxProducts: ut.maxProducts };
         }
         ust.input.keywords = kws;
         ust.input.maxProducts = ut.maxProducts;
@@ -4643,6 +4647,13 @@ var server = http.createServer(async function (req, res) {
       if (alb.crawlConcurrency !== undefined && isFinite(Number(alb.crawlConcurrency))) {
         alt.state.input.crawlConcurrency = clampCrawlConcurrency(Number(alb.crawlConcurrency), CRAWL_CONCURRENCY_DEFAULT);
       }
+      if (alb.maxProducts !== undefined) {
+        // Số trang cào chọn ngay trong khối ⚡ Tự động — lưu thành độ sâu
+        // của Luồng luôn (đồng bộ với ô ở mục ① Kết nối).
+        alt.maxProducts = validMaxProducts(alb.maxProducts, alt.maxProducts);
+        var cfgTh = localConfig.threads.filter(function (x) { return x.id === alt.id; })[0];
+        if (cfgTh) { cfgTh.maxProducts = alt.maxProducts; saveConfig(); }
+      }
       alt.state.input.maxProducts = alt.maxProducts;
       var prevLoop = alt.state.autoLoop;
       alt.state.autoLoop = {
@@ -4651,7 +4662,7 @@ var server = http.createServer(async function (req, res) {
         maxRounds: 10,
         status: 'running',
         keywords: (prevLoop && Array.isArray(prevLoop.keywords)) ? prevLoop.keywords : [],
-        topic: typeof alb.topic === 'string' ? alb.topic.trim().slice(0, 200) : '',
+        topic: typeof alb.topic === 'string' ? alb.topic.trim().slice(0, 500) : '',
         startedAt: new Date().toISOString(),
         finishedAt: null,
         lastError: ''
@@ -4675,11 +4686,29 @@ var server = http.createServer(async function (req, res) {
     // Sổ từ khóa đã dùng 30 ngày: UI lấy để tránh khi tự động tạo + hiện
     // số lượng; nút xóa sổ nằm ở tab ⚡ Tự động.
     if (req.method === 'GET' && p === '/api/used-keywords') {
-      var recent = recentUsedKeywords(500);
-      return sendJson(res, 200, { ok: true, count: recent.length, keywords: recent });
+      pruneUsedKeywords();
+      var items = Object.keys(usedKeywords.used)
+        .map(function (k) { return usedKeywords.used[k]; })
+        .sort(function (a, b) { return b.at - a.at; })
+        .slice(0, 500)
+        .map(function (x) { return { kw: x.kw, at: x.at }; });
+      return sendJson(res, 200, {
+        ok: true, count: items.length,
+        keywords: items.map(function (x) { return x.kw; }),
+        items: items
+      });
     }
     if (req.method === 'POST' && p === '/api/used-keywords/clear') {
       usedKeywords.used = {};
+      saveUsedKeywords();
+      return sendJson(res, 200, { ok: true });
+    }
+    // Xóa TỪNG từ khóa khỏi sổ (để được phép dùng lại ngay, không chờ 30 ngày)
+    if (req.method === 'POST' && p === '/api/used-keywords/delete') {
+      var udb = await readBody(req);
+      var ukw = typeof udb.keyword === 'string' ? udb.keyword.trim() : '';
+      if (!ukw) return sendJson(res, 400, { ok: false, error: 'Chưa chỉ định từ khóa cần xóa khỏi sổ.' });
+      delete usedKeywords.used[ukw.toLowerCase()];
       saveUsedKeywords();
       return sendJson(res, 200, { ok: true });
     }

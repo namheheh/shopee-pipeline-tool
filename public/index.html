@@ -258,6 +258,7 @@
     <div id="globalAlerts"></div>
     <div class="tabbar" id="tabbar">
       <button type="button" class="tab-btn" id="tabConfig">🔑 Kết nối API</button>
+      <button type="button" class="tab-btn" id="tabBook">📚 Sổ từ khóa</button>
       <span id="threadTabs" style="display:contents"></span>
       <button type="button" class="tab-btn tab-add" id="btnAddThread">＋ Thêm luồng</button>
     </div>
@@ -295,17 +296,6 @@
       </div>
 
       <div class="card">
-        <h2>🚫 Từ khóa cấm cào</h2>
-        <p class="hint">Từ khóa chứa các cụm này sẽ <b>không được cào</b> (kể cả gõ tay) và tính năng tự động sẽ tránh — dùng chung cho mọi luồng. Bấm ✕ để gỡ một cụm.</p>
-        <div class="chips" id="bannedKwList"></div>
-        <div class="dd-row" style="margin-top:10px">
-          <input id="bannedKwInput" placeholder="Thêm cụm cấm — VD: thuốc lá điện tử" style="flex:1; min-width:200px">
-          <button class="btn-run btn-small" id="btnBannedAdd" type="button">＋ Thêm cấm</button>
-        </div>
-        <div class="muted" id="bannedKwMsg" style="min-height:16px; margin-top:6px"></div>
-      </div>
-
-      <div class="card">
         <h2>🔄 Cập nhật tự động qua GitHub</h2>
         <p class="hint">Phiên bản hiện tại: <b id="appVersion">…</b> — bấm <b>Kiểm tra cập nhật</b> để xem có bản mới không; cập nhật xong phải <b>tắt server rồi mở lại</b> mới chạy code mới.</p>
         <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-top:12px">
@@ -334,12 +324,51 @@
         </details>
       </div>
     </div>
+    <!-- ============ TRANG: SỔ TỪ KHÓA (đã dùng 30 ngày + cấm cào) ============ -->
+    <div class="tab-page" id="page-book">
+      <div class="card">
+        <h2>📚 Sổ từ khóa đã dùng (30 ngày)</h2>
+        <p class="hint">Từ khóa đã cào thật được ghi sổ dùng chung mọi luồng — tính năng ⚡ Tự động <b>không gọi lại</b> các từ trong sổ trong vòng 1 tháng. Chạy tay bằng từ đã dùng vẫn được, chỉ có cảnh báo trong nhật ký. Bấm ✕ cạnh một từ để xóa riêng từ đó khỏi sổ và dùng lại ngay.</p>
+        <div class="muted" id="usedKwSummary">Đang tải sổ…</div>
+        <div class="chips" id="usedKwList" style="margin-top:10px"></div>
+        <div class="btns" style="margin-top:12px">
+          <button class="btn-reset btn-small" id="btnUsedClear" type="button">🗑 Xóa sổ đã dùng</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>🚫 Từ khóa cấm cào</h2>
+        <p class="hint">Từ khóa chứa các cụm này sẽ <b>không được cào</b> (kể cả gõ tay) và tính năng tự động sẽ tránh — dùng chung cho mọi luồng. Bấm ✕ để gỡ một cụm.</p>
+        <div class="chips" id="bannedKwList"></div>
+        <div class="dd-row" style="margin-top:10px">
+          <input id="bannedKwInput" placeholder="Thêm cụm cấm — VD: thuốc lá điện tử" style="flex:1; min-width:200px">
+          <button class="btn-run btn-small" id="btnBannedAdd" type="button">＋ Thêm cấm</button>
+        </div>
+        <div class="muted" id="bannedKwMsg" style="min-height:16px; margin-top:6px"></div>
+      </div>
+    </div>
     <!-- Các trang luồng được JS dựng vào đây -->
   </div>
 </div>
 
 <!-- ============ POPUP MINI CHAT CLAUDE — nổi góc dưới-phải (thay cho tab toàn trang cũ) ============ -->
 <button type="button" id="chatFab" title="Mở / đóng chat Muse">🤖 Chat Muse <span class="fab-dot" id="chatFabDot"></span><span class="fab-badge" id="chatFabBadge"></span></button>
+
+<!-- Popup xem trước từ khóa tự động sẽ cào -->
+<div id="kwPreviewModal" style="display:none; position:fixed; inset:0; z-index:300; background:rgba(0,0,0,.62); align-items:center; justify-content:center; padding:16px">
+  <div style="background:#1d232e; border:1px solid #3a4557; border-radius:12px; max-width:640px; width:100%; max-height:84vh; overflow-y:auto; padding:16px; box-shadow:0 18px 50px rgba(0,0,0,.62)">
+    <div style="display:flex; align-items:baseline; gap:8px">
+      <div style="font-size:15px; font-weight:700; flex:1">👁 Từ khóa tự động sẽ cào</div>
+      <button type="button" class="mini-link" id="kwPreviewClose">✕ Đóng</button>
+    </div>
+    <div class="muted" id="kwPreviewMeta" style="margin:6px 0 10px"></div>
+    <div class="chips" id="kwPreviewList"></div>
+    <div class="btns" style="margin-top:14px">
+      <button class="btn-run btn-small" id="kwPreviewInsert" type="button" style="flex:1">⬇ Nhập các từ này vào ô từ khóa</button>
+      <button class="btn-reset btn-small" id="kwPreviewCancel" type="button">Bỏ qua</button>
+    </div>
+  </div>
+</div>
 <div id="claudePanel" role="dialog" aria-label="Chat Bot Muse AI">
   <div class="claude-panel-head">
     <div class="claude-panel-title">
@@ -513,15 +542,15 @@ function post(url, body) {
   }).then(function (r) { return r.json(); });
 }
 function clampCrawlConc(v) {
-  if (v === '' || v === null || v === undefined) return 3;
+  if (v === '' || v === null || v === undefined) return 10;
   var n = Number(v);
-  if (!isFinite(n)) return 3;
+  if (!isFinite(n)) return 10;
   return Math.max(1, Math.min(20, Math.floor(n)));
 }
 function clampConc(v) {
-  if (v === '' || v === null || v === undefined) return 5;
+  if (v === '' || v === null || v === undefined) return 50;
   var n = Number(v);
-  if (!isFinite(n)) return 5;
+  if (!isFinite(n)) return 50;
   return Math.max(1, Math.min(50, Math.floor(n)));
 }
 
@@ -589,13 +618,17 @@ function saveActiveTab() {
 function readSavedTab() {
   try { return localStorage.getItem(TAB_LS_KEY); } catch (e) { return null; }
 }
-// c: null = tab Kết nối API; object = cụm luồng. (Chat Bot Muse không
-// còn là tab — nó là popup mini chat nổi góc dưới-phải, xem cuối trang.)
+// c: null = tab Kết nối API; 'book' = trang Sổ từ khóa; object = cụm
+// luồng. (Chat Bot Muse không còn là tab — nó là popup mini chat nổi
+// góc dưới-phải, xem cuối trang.)
 function selectTab(c) {
-  activeCluster = c || null;
-  activePageKey = activeCluster ? (activeCluster.tid || 'config') : 'config';
+  var isBook = c === 'book';
+  activeCluster = (c && !isBook) ? c : null;
+  activePageKey = isBook ? 'book' : (activeCluster ? (activeCluster.tid || 'config') : 'config');
   $('tabConfig').classList.toggle('active', !c);
   $('page-config').classList.toggle('active', !c);
+  $('tabBook').classList.toggle('active', isBook);
+  $('page-book').classList.toggle('active', isBook);
   clusterList.forEach(function (x) {
     var on = x === c;
     x.els.tab.classList.toggle('active', on);
@@ -603,9 +636,10 @@ function selectTab(c) {
   });
   saveActiveTab();
   window.scrollTo(0, 0);
-  if (!c) loadBannedKw(); // vào tab Kết nối API thì nạp lại danh sách cấm
+  if (isBook) loadBookPage(); // vào trang Sổ từ khóa thì nạp lại sổ + cấm
 }
 $('tabConfig').onclick = function () { selectTab(null); };
+$('tabBook').onclick = function () { selectTab('book'); };
 
 // ------------------------- CỤM LUỒNG (trang riêng) -------------------------
 
@@ -648,25 +682,30 @@ var CLUSTER_HTML =
   '<div class="tpl-block" style="margin-top:10px">' +
     '<div style="font-size:13.5px; font-weight:700; margin-bottom:6px">⚡ Tự động — Muse tự tạo từ khóa cho Luồng này</div>' +
     '<div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end">' +
-      '<label style="flex:2; min-width:200px; font-size:12.5px; color:#aeb8c4">Chủ đề (trống = Muse tự chọn ngành đang hot ở SG)' +
-        '<input class="f-auto-topic" placeholder="VD: đồ gia dụng nhà bếp" style="width:100%; margin-top:3px"></label>' +
+      '<label style="flex:2; min-width:200px; font-size:12.5px; color:#aeb8c4">Từ khóa gốc để đào sâu, cách nhau bằng | (trống = Muse tự chọn ngành đang hot ở SG)' +
+        '<input class="f-auto-topic" placeholder="VD: steam mop | air fryer | skincare" style="width:100%; margin-top:3px"></label>' +
       '<label style="font-size:12.5px; color:#aeb8c4">Số từ khóa' +
         '<input class="f-auto-count" type="number" min="5" max="50" step="1" value="20" style="width:84px; display:block; margin-top:3px"></label>' +
       '<label style="flex:1; min-width:170px; font-size:12.5px; color:#aeb8c4">Link final cần đạt (trống/0 = chỉ tạo từ khóa)' +
         '<input class="f-auto-target" type="number" min="0" max="10000" step="1" placeholder="VD: 100" style="width:100%; margin-top:3px"></label>' +
+      '<label style="font-size:12.5px; color:#aeb8c4">Số trang cào mỗi từ khóa' +
+        '<select class="f-auto-maxProducts" style="display:block; margin-top:3px">' +
+          '<option value="150">Trang 1</option><option value="600">Trang 3</option><option value="1200">Trang 5</option>' +
+          '<option value="3000">Trang 10</option><option value="max">Tối đa</option>' +
+        '</select></label>' +
       '<button class="btn-run btn-small f-kw-auto" type="button">⚡ Tạo từ khóa tự động</button>' +
+      '<button class="btn-resume btn-small f-kw-preview" type="button" title="Xin Muse tạo thử danh sách từ khóa và hiện popup xem trước, chưa cào">👁 Kiểm tra từ khóa sẽ cào</button>' +
     '</div>' +
     '<div class="muted" style="margin-top:8px">Điền <b>Link final cần đạt</b> thì demo tự lặp xin từ khóa → cào → lọc → check tới khi đủ số link đạt (tối đa 10 vòng).</div>' +
     '<div class="muted f-kw-auto-msg" style="min-height:16px; margin-top:6px"></div>' +
-    '<div class="muted f-used-line" style="margin-top:4px"></div>' +
   '</div>' +
   '<div class="sec-head">③ Ngưỡng lọc &amp; tốc độ</div>' +
   '<div class="grid5">' +
     '<div><label>Đã bán tối thiểu (≥)</label><input class="f-minSold" type="number" min="0" step="1" value="5"></div>' +
     '<div><label>Hoa hồng tối thiểu (SGD)</label><input class="f-minCommission" type="number" min="0" step="0.01" value="1"></div>' +
     '<div><label>Loại sản phẩm</label><select class="f-productType"><option>Nội địa</option><option>Ngoài nước (CB)</option><option>Cả hai</option></select></div>' +
-    '<div><label>Từ khóa cào song song (1–20)</label><select class="f-crawlConcurrency"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option><option value="16">16</option><option value="17">17</option><option value="18">18</option><option value="19">19</option><option value="20">20</option></select></div>' +
-    '<div><label>Check ảnh song song (1–50)</label><input class="f-checkConcurrency" type="number" min="1" max="50" step="1" value="5"></div>' +
+    '<div><label>Từ khóa cào song song (1–20)</label><select class="f-crawlConcurrency"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10" selected>10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option><option value="16">16</option><option value="17">17</option><option value="18">18</option><option value="19">19</option><option value="20">20</option></select></div>' +
+    '<div><label>Check ảnh song song (1–50)</label><input class="f-checkConcurrency" type="number" min="1" max="50" step="1" value="50"></div>' +
   '</div>' +
   '<div class="btns">' +
     '<button class="btn-run f-run" type="button">▶ Chạy</button>' +
@@ -804,11 +843,12 @@ function buildCluster(meta) {
       kwCount: q('.f-kw-count'),
       kwClear: q('.f-kw-clear'),
       kwAuto: q('.f-kw-auto'),
+      kwPreview: q('.f-kw-preview'),
       kwAutoMsg: q('.f-kw-auto-msg'),
       autoTarget: q('.f-auto-target'),
       autoTopic: q('.f-auto-topic'),
       autoCount: q('.f-auto-count'),
-      usedLine: q('.f-used-line'),
+      autoMaxProducts: q('.f-auto-maxProducts'),
       minSold: q('.f-minSold'),
       minCommission: q('.f-minCommission'),
       productType: q('.f-productType'),
@@ -834,10 +874,20 @@ function buildCluster(meta) {
   tab.onclick = function () { selectTab(c); };
   if (meta) {
     c.els.maxProducts.value = meta.maxProducts || '150';
+    if (c.els.autoMaxProducts) c.els.autoMaxProducts.value = c.els.maxProducts.value;
     renderCookieStatus(c, meta);
   }
   c.els.cookie.addEventListener('input', function () { c.cookieDirty = true; });
-  c.els.maxProducts.addEventListener('change', function () { c.mpDirty = true; });
+  // Hai ô Số trang cào (mục ① và khối ⚡ Tự động) là cùng một giá trị của
+  // Luồng — đổi ô nào thì ô kia theo ngay.
+  c.els.maxProducts.addEventListener('change', function () {
+    c.mpDirty = true;
+    if (c.els.autoMaxProducts) c.els.autoMaxProducts.value = c.els.maxProducts.value;
+  });
+  if (c.els.autoMaxProducts) c.els.autoMaxProducts.addEventListener('change', function () {
+    c.mpDirty = true;
+    c.els.maxProducts.value = c.els.autoMaxProducts.value;
+  });
   ['keywords', 'minSold', 'minCommission', 'productType', 'checkConcurrency', 'crawlConcurrency'].forEach(function (k) {
     c.els[k].addEventListener('input', function () { persistSettings(c); });
     c.els[k].addEventListener('change', function () { persistSettings(c); });
@@ -875,6 +925,7 @@ function buildCluster(meta) {
       if (c.els.kwAutoMsg) c.els.kwAutoMsg.innerHTML = '<span class="muted">⏳ Đang bắt đầu vòng lặp tự động tới ' + target + ' link final…</span>';
       post('/api/auto-loop', {
         threadId: c.tid, target: target, topic: topic,
+        maxProducts: c.els.autoMaxProducts ? c.els.autoMaxProducts.value : c.els.maxProducts.value,
         minSold: Number(c.els.minSold.value) || 0,
         minCommission: Number(c.els.minCommission.value) || 0,
         productType: c.els.productType.value,
@@ -895,6 +946,7 @@ function buildCluster(meta) {
     persistSettings(c);
     enqueueAutoKw(c, n, topic, c.els.kwAutoMsg, c.els.kwAuto);
   };
+  if (c.els.kwPreview) c.els.kwPreview.onclick = function () { enqueuePreviewKw(c); };
   updateKwCount(c);
 
   c.els.del.onclick = function () {
@@ -2093,6 +2145,7 @@ function renderBridge(st) {
   updateKwAskStatus(st, hist);
   updateDdStatus(st, hist);
   updateAutoStatus(st, hist);
+  updatePreviewStatus(st, hist);
 }
 
 function bridgeHistEntry(hist, jobId) {
@@ -2469,10 +2522,14 @@ $('kwCustomPresets').addEventListener('click', function (ev) {
 // xin từ khóa khác. Nhiều Luồng bấm cùng lúc được (mỗi job theo dõi riêng).
 var autoJobs = []; // [{ jobId, tid, msgEl, btn }] đang chờ kết quả để tự nhập
 function buildAutoPrompt(n, topic, avoid, banned) {
-  return 'Tạo cho tôi ' + n + ' từ khóa tìm kiếm Shopee Singapore (tiếng Anh, như người mua thật hay gõ) ' +
-    (topic
-      ? 'về chủ đề: ' + topic + '.'
-      : 'thuộc các ngành hàng đang bán chạy ở Singapore, dễ có hoa hồng affiliate (gia dụng, thiết bị điện, mỹ phẩm, mẹ & bé, phụ kiện…).') +
+  // Ô chủ đề = từ khóa gốc đào sâu, nhiều từ cách nhau bằng |
+  var seeds = String(topic || '').split('|').map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 10);
+  return (seeds.length
+    ? 'Đào sâu các từ khóa gốc sau thành ' + n + ' từ khóa tìm kiếm Shopee Singapore liên quan (tiếng Anh, như người mua thật hay gõ, gồm cả long-tail cụ thể): ' +
+      seeds.map(function (s) { return '"' + s + '"'; }).join(', ') +
+      '. Chia đều số từ khóa cho từng từ gốc, không lặp lại chính từ gốc.'
+    : 'Tạo cho tôi ' + n + ' từ khóa tìm kiếm Shopee Singapore (tiếng Anh, như người mua thật hay gõ) ' +
+      'thuộc các ngành hàng đang bán chạy ở Singapore, dễ có hoa hồng affiliate (gia dụng, thiết bị điện, mỹ phẩm, mẹ & bé, phụ kiện…).') +
     (banned && banned.length
       ? '\nTUYỆT ĐỐI không tạo từ khóa liên quan tới: ' + banned.join(', ') + ' (hàng nhạy cảm/cấm).'
       : '') +
@@ -2525,7 +2582,7 @@ function enqueueAutoKw(c, n, topic, msgEl, btn) {
     if (msgEl) msgEl.innerHTML = '<span class="no">✘ Không gọi được server demo.</span>';
   });
 }
-// ---- 🚫 Danh sách cấm cào (tab Kết nối API) + sổ đã dùng (khối ⚡ trong Luồng) ----
+// ---- 📚 Trang Sổ từ khóa: sổ đã dùng 30 ngày + danh sách cấm cào ----
 function renderBannedKw(terms) {
   var box = $('bannedKwList');
   if (!box) return;
@@ -2536,27 +2593,36 @@ function renderBannedKw(terms) {
       }).join('')
     : '<span class="muted">Chưa có cụm cấm nào.</span>';
 }
-function loadBannedKw() {
+function loadBookPage() {
   fetch('/api/banned-keywords').then(function (r) { return r.json(); })
     .then(function (d) { if (d && d.ok) renderBannedKw(d.terms); }).catch(function () {});
-  loadUsedKwLines();
-}
-// Dòng sổ đã dùng hiện trong khối ⚡ Tự động của MỌI Luồng (sổ dùng chung)
-function loadUsedKwLines() {
   fetch('/api/used-keywords').then(function (r) { return r.json(); })
     .then(function (d) {
       if (!d || !d.ok) return;
-      clusterList.forEach(function (c) {
-        if (!c.els.usedLine) return;
-        c.els.usedLine.innerHTML = 'Sổ từ khóa đã dùng: <b>' + d.count + '</b> từ trong 30 ngày qua — tự động tạo sẽ tránh các từ này. ' +
-          (d.count ? '<button type="button" class="mini-link f-used-clear">Xóa sổ</button>' : '');
-        var clr = c.els.usedLine.querySelector('.f-used-clear');
-        if (clr) clr.onclick = function () {
-          post('/api/used-keywords/clear', {}).then(function () { loadUsedKwLines(); }).catch(function () {});
-        };
-      });
+      var sum = $('usedKwSummary'), list = $('usedKwList');
+      if (sum) sum.innerHTML = 'Đang có <b>' + d.count + '</b> từ khóa trong sổ (30 ngày qua).';
+      if (list) {
+        var items = d.items || (d.keywords || []).map(function (k) { return { kw: k, at: null }; });
+        list.innerHTML = items.length
+          ? items.map(function (it) {
+              var when = it.at ? new Date(it.at).toLocaleDateString('vi-VN') : '';
+              return '<span class="chip">' + esc(it.kw) + (when ? ' <span class="muted">(' + when + ')</span>' : '') +
+                ' <button type="button" class="mini-link" data-used-del="' + esc(it.kw) + '" title="Xóa từ này khỏi sổ để dùng lại ngay">✕</button></span>';
+            }).join('')
+          : '<span class="muted">Sổ đang trống — chưa cào từ khóa nào trong 30 ngày qua.</span>';
+      }
     }).catch(function () {});
 }
+$('btnUsedClear').onclick = function () {
+  if (!confirm('Xóa toàn bộ sổ từ khóa đã dùng? Tính năng tự động sẽ được phép gọi lại các từ này ngay.')) return;
+  post('/api/used-keywords/clear', {}).then(function () { loadBookPage(); }).catch(function () {});
+};
+$('usedKwList').addEventListener('click', function (ev) {
+  var btn = ev.target && ev.target.closest ? ev.target.closest('[data-used-del]') : null;
+  if (!btn) return;
+  post('/api/used-keywords/delete', { keyword: btn.getAttribute('data-used-del') })
+    .then(function () { loadBookPage(); }).catch(function () {});
+});
 $('btnBannedAdd').onclick = function () {
   var v = $('bannedKwInput').value.trim();
   if (!v) return;
@@ -2582,6 +2648,102 @@ $('bannedKwList').addEventListener('click', function (ev) {
 // Chốt kết quả các job tự động: xong thì TỰ NHẬP từ khóa vào ô của Luồng
 // đích đúng 1 lần (job bị gỡ khỏi danh sách theo dõi ngay sau khi xử lý,
 // poll sau không nhập lại) và mở khóa nút đã bấm.
+// ---- 👁 Xem trước từ khóa tự động sẽ cào (popup) ----
+// Bấm nút cạnh ⚡ Tự động: xin Muse tạo thử đúng như khi chạy tự động
+// (đào sâu từ gốc nếu có, tránh sổ đã dùng + cấm), xong hiện POPUP danh
+// sách để xem trước — chưa nhập vào ô, chưa cào. Ưng thì bấm nhập vào ô.
+var previewJob = null; // { jobId, cluster, usedSet, bannedTerms, btn }
+var previewKws = [];
+var previewCluster = null;
+function enqueuePreviewKw(c) {
+  var btn = c.els.kwPreview, msgEl = c.els.kwAutoMsg;
+  var n = Math.floor(Number(c.els.autoCount && c.els.autoCount.value) || 20);
+  if (!isFinite(n) || n <= 0) n = 20;
+  n = Math.max(5, Math.min(50, n));
+  var topic = c.els.autoTopic ? c.els.autoTopic.value.trim() : '';
+  if (btn) btn.disabled = true;
+  if (msgEl) msgEl.innerHTML = '<span class="muted">⏳ Đang xin Muse tạo thử từ khóa để xem trước…</span>';
+  Promise.all([
+    fetch('/api/used-keywords').then(function (r) { return r.json(); }).catch(function () { return null; }),
+    fetch('/api/banned-keywords').then(function (r) { return r.json(); }).catch(function () { return null; })
+  ]).then(function (rs) {
+    var avoid = (rs[0] && rs[0].keywords) || [];
+    var banned = (rs[1] && rs[1].terms) || [];
+    var usedSet = {};
+    avoid.forEach(function (k) { usedSet[String(k).toLowerCase()] = true; });
+    return claudeEnqueue(buildAutoPrompt(n, topic, avoid, banned), { wrapKeywords: true }).then(function (r) {
+      if (r && r.jobId) {
+        previewJob = { jobId: r.jobId, cluster: c, usedSet: usedSet, bannedTerms: banned, btn: btn };
+      } else {
+        if (btn) btn.disabled = false;
+        if (msgEl) msgEl.innerHTML = '<span class="no">✘ Không xếp được job xem trước từ khóa.</span>';
+      }
+    });
+  }).catch(function () {
+    if (btn) btn.disabled = false;
+    if (msgEl) msgEl.innerHTML = '<span class="no">✘ Không gọi được server demo.</span>';
+  });
+}
+function updatePreviewStatus(st, hist) {
+  if (!previewJob) return;
+  var job = claudeJobStatus(st, previewJob.jobId);
+  var he = bridgeHistEntry(hist, previewJob.jobId);
+  var c = previewJob.cluster;
+  if (job && (job.status === 'queued' || job.status === 'running')) return;
+  if ((job && job.status === 'error') || (he && he.ok === false)) {
+    var errTxt = (job && job.error) || (he && he.text) || 'không rõ';
+    if (c.els.kwAutoMsg) c.els.kwAutoMsg.innerHTML = '<span class="no">✘ Xem trước lỗi: ' + esc(trunc(String(errTxt).replace(/^⚠\s*/, ''), 140)) + '</span>';
+    if (previewJob.btn) previewJob.btn.disabled = false;
+    previewJob = null;
+    return;
+  }
+  if ((job && job.status === 'done') || he) {
+    var rawKws = he ? (he.keywords || []) : [];
+    var pj = previewJob;
+    previewJob = null;
+    if (pj.btn) pj.btn.disabled = false;
+    var kws = rawKws.filter(function (k) {
+      return !(pj.usedSet && pj.usedSet[String(k).toLowerCase()]) && !isBannedKwClient(k, pj.bannedTerms);
+    });
+    var filtered = rawKws.length - kws.length;
+    previewKws = kws;
+    previewCluster = c;
+    if (c.els.kwAutoMsg) c.els.kwAutoMsg.innerHTML = '';
+    $('kwPreviewMeta').innerHTML = 'Muse tạo <b>' + kws.length + ' từ khóa</b> cho ' + esc(clusterName(c)) +
+      (filtered ? ' (đã loại ' + filtered + ' từ trùng sổ đã dùng/cấm)' : '') +
+      '. Đây là danh sách sẽ cào nếu bạn chạy tự động với thông số hiện tại — chưa nhập vào ô, chưa cào.';
+    $('kwPreviewList').innerHTML = kws.length
+      ? kws.map(function (k, i) { return '<span class="chip">' + (i + 1) + '. ' + esc(k) + '</span>'; }).join('')
+      : '<span class="muted">Muse không tạo được từ khóa nào ngoài sổ đã dùng/danh sách cấm.</span>';
+    $('kwPreviewInsert').disabled = !kws.length;
+    $('kwPreviewModal').style.display = 'flex';
+  }
+}
+function closeKwPreview() { $('kwPreviewModal').style.display = 'none'; }
+$('kwPreviewClose').onclick = closeKwPreview;
+$('kwPreviewCancel').onclick = closeKwPreview;
+$('kwPreviewModal').addEventListener('click', function (ev) {
+  if (ev.target === $('kwPreviewModal')) closeKwPreview();
+});
+$('kwPreviewInsert').onclick = function () {
+  var c = previewCluster;
+  if (!c || !previewKws.length) { closeKwPreview(); return; }
+  var prevCount = kwLineCount(c.els.keywords.value);
+  var m = mergeHotKeywords(c.els.keywords.value, previewKws);
+  var lines = m.text.split('\n').filter(function (s) { return s.trim(); });
+  var cut = 0;
+  if (lines.length > 20) { cut = lines.length - 20; lines = lines.slice(0, 20); }
+  c.els.keywords.value = lines.join('\n');
+  persistSettings(c);
+  if (c.els.kwAutoMsg) {
+    c.els.kwAutoMsg.innerHTML = '<span class="ok">✔ Đã nhập ' + (lines.length - prevCount) + ' từ khóa xem trước vào ô của ' +
+      esc(clusterName(c)) + ' (ô đang có ' + lines.length + '/20' +
+      (m.skipped ? ', bỏ qua ' + m.skipped + ' từ đã có' : '') +
+      (cut ? ', cắt ' + cut + ' từ vượt quá 20' : '') + ').</span>';
+  }
+  closeKwPreview();
+};
+
 function updateAutoStatus(st, hist) {
   if (!autoJobs.length) return;
   autoJobs = autoJobs.filter(function (aj) {
@@ -2791,8 +2953,9 @@ fetch('/api/config').then(function (r) { return r.json(); }).then(function (cfg)
   // saved === 'claude' là tàn dư của bản cũ (Chat Bot từng là 1 tab) —
   // Chat Bot giờ là popup nổi nên bỏ qua giá trị đó như chưa lưu tab nào.
   var initial = null;
-  if (saved && saved !== 'config' && saved !== 'claude') initial = clusterByTid(saved);
+  if (saved && saved !== 'config' && saved !== 'claude' && saved !== 'book') initial = clusterByTid(saved);
   if (saved === 'config' || saved === 'claude') initial = null;
+  else if (saved === 'book') initial = 'book';
   else if (!initial && saved !== 'config' && saved !== 'claude') initial = cfg.hasKey ? clusterList[0] : null;
   selectTab(initial || null);
   if (!cfg.hasKey && saved !== 'config' && saved !== 'claude' && !initial) selectTab(null);
@@ -2803,7 +2966,7 @@ fetch('/api/config').then(function (r) { return r.json(); }).then(function (cfg)
   refresh();
 });
 setInterval(refresh, 1500);
-loadBannedKw(); // khối 🚫 Từ khóa cấm cào nằm ở tab Kết nối API
+loadBookPage(); // trang 📚 Sổ từ khóa: sổ đã dùng + danh sách cấm
 </script>
 </body>
 </html>

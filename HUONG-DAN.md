@@ -308,12 +308,12 @@ trong trang quản trị Muse2API.
     bấm, bấm **⏹ Dừng tự động** lúc nào cũng được; tắt máy mở lại vòng lặp tự
     chạy tiếp). File Excel cuối gộp toàn bộ link đạt của mọi vòng.
     **Sổ từ khóa đã dùng:** từ khóa đã cào thật được ghi sổ 30 ngày (dùng chung
-    mọi Luồng) — tính năng tự động **không gọi lại** các từ trong sổ; xem số
-    lượng + xóa sổ ngay trong khối ⚡ của Luồng. Chạy tay bằng từ đã dùng vẫn được, chỉ
+    mọi Luồng) — tính năng tự động **không gọi lại** các từ trong sổ; xem danh sách + xóa sổ ở trang
+    📚 Sổ từ khóa (tab ngang hàng với Kết nối API và các Luồng). Chạy tay bằng từ đã dùng vẫn được, chỉ
     có cảnh báo trong nhật ký.
     **🚫 Từ khóa cấm cào:** danh sách cụm cấm (mặc định: chất cấm, rượu bia, đồ
     có cồn + từ tiếng Anh tương đương) — từ khóa chứa cụm cấm **không được
-    cào** kể cả gõ tay, và tự động tạo cũng tránh. Thêm/gỡ cụm ở thẻ 🚫 Từ khóa cấm cào trong tab 🔑 Kết nối API.
+    cào** kể cả gõ tay, và tự động tạo cũng tránh. Thêm/gỡ cụm ở trang 📚 Sổ từ khóa.
   - **🧰 Công cụ**: khối **🔌 Muse2API** — dòng trạng thái tiến trình (demo
     tự chạy ngầm + tự sinh key), nút **▶ Khởi động** / **↻ Khởi động lại**,
     nút **🌐 Mở trang quản trị Muse2API** (nơi đăng nhập tài khoản Muse
