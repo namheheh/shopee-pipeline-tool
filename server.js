@@ -210,7 +210,7 @@ function loadConfig() {
       cfg.muse2apiChatAccountId = sanitizeAccountId(c.muse2apiChatAccountId);
       cfg.muse2apiKeywordAccountId = sanitizeAccountId(c.muse2apiKeywordAccountId);
       cfg.autoCheckUpdate = c.autoCheckUpdate !== false; // mặc định BẬT tự kiểm tra cập nhật khi mở web
-      var defMp = validMaxProducts(c.maxProducts, '150');
+      var defMp = validMaxProducts(c.maxProducts, 'max'); // mặc định Tối đa
       if (Array.isArray(c.threads) && c.threads.length) {
         cfg.threads = c.threads.map(function (th, i) {
           th = th || {};
@@ -275,7 +275,7 @@ function makeThread(cfgTh) {
   return {
     id: cfgTh.id,
     cookie: cfgTh.cookie || '',
-    maxProducts: cfgTh.maxProducts || '150',
+    maxProducts: cfgTh.maxProducts || 'max',
     state: emptyState(),
     running: false,
     stopRequested: false,
@@ -4509,6 +4509,17 @@ var server = http.createServer(async function (req, res) {
       }
     }
 
+    // Từ khóa KHÔNG ĐƯỢC CHẠY TAY: đã có trong sổ đã dùng 30 ngày hoặc
+    // thuộc danh sách cấm cào — dù chỉ 1 từ lẫn trong danh sách cũng
+    // chặn cả lượt chạy và trả danh sách từ bị chặn cho UI hiện popup.
+    function blockedKeywords(kws) {
+      var usedSet = usedKeywordSet();
+      return {
+        used: kws.filter(function (k) { return usedSet[k.toLowerCase()]; }),
+        banned: kws.filter(function (k) { return isBannedKeyword(k); })
+      };
+    }
+
     if (req.method === 'POST' && p === '/api/run') {
       var b = await readBody(req);
       var t = findThread(b.threadId);
@@ -4536,12 +4547,14 @@ var server = http.createServer(async function (req, res) {
         crawlConcurrency: clampCrawlConcurrency(crawlConc, CRAWL_CONCURRENCY_DEFAULT),
         maxProducts: t.maxProducts
       };
-      addLog(t, 'Tạo phiên mới: ' + keywords.length + ' từ khóa, maxProducts=' + t.maxProducts + ' (theo cấu hình của luồng).');
-      var usedSetRun = usedKeywordSet();
-      var usedInRun = keywords.filter(function (k) { return usedSetRun[k.toLowerCase()]; });
-      if (usedInRun.length) {
-        addLog(t, '⚠ ' + usedInRun.length + ' từ khóa đã dùng trong 30 ngày qua (' + usedInRun.slice(0, 5).join(', ') + (usedInRun.length > 5 ? ', …' : '') + ') — vẫn chạy theo ý bạn; tính năng ⚡ Tự động sẽ tránh các từ này.');
+      var blockedRun = blockedKeywords(keywords);
+      if (blockedRun.used.length || blockedRun.banned.length) {
+        return sendJson(res, 400, {
+          ok: false, blocked: blockedRun,
+          error: 'Không thể chạy: có từ khóa đã dùng trong 30 ngày hoặc thuộc danh sách cấm cào.'
+        });
       }
+      addLog(t, 'Tạo phiên mới: ' + keywords.length + ' từ khóa, maxProducts=' + t.maxProducts + ' (theo cấu hình của luồng).');
       saveThreadState(t);
       runPipeline(t);
       return sendJson(res, 200, { ok: true });
@@ -4599,6 +4612,13 @@ var server = http.createServer(async function (req, res) {
         kws = kws.map(function (k) { return String(k).trim(); }).filter(Boolean);
         if (!kws.length && ust.input && Array.isArray(ust.input.keywords)) kws = ust.input.keywords.slice();
         if (!kws.length) return sendJson(res, 400, { ok: false, error: 'Chưa nhập từ khóa nào cho ' + threadLabel(ut) + ' để cào lại.' });
+        var blockedRe = blockedKeywords(kws);
+        if (blockedRe.used.length || blockedRe.banned.length) {
+          return sendJson(res, 400, {
+            ok: false, blocked: blockedRe,
+            error: 'Không thể cào lại: có từ khóa đã dùng trong 30 ngày hoặc thuộc danh sách cấm cào.'
+          });
+        }
         if (!ust.input) {
           ust.input = { keywords: [], minSold: 0, minCommission: 0, productType: 'Cả hai', checkLimit: 0, checkConcurrency: CHECK_CONCURRENCY_DEFAULT, crawlConcurrency: CRAWL_CONCURRENCY_DEFAULT, maxProducts: ut.maxProducts };
         }

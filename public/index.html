@@ -10,22 +10,22 @@
   .wrap { width: 100%; max-width: 1920px; margin: 0 auto; padding: 24px clamp(16px, 2.5vw, 40px) 56px; }
   h1 { font-size: clamp(20px, 1.2vw + 12px, 28px); margin: 2px 0 4px; }
   .sub { color: #9aa5b3; font-size: 13.5px; margin-bottom: 16px; }
-  .card { background: #1d232e; border: 1px solid #2d3646; border-radius: 12px; padding: clamp(16px, 1.5vw, 24px); margin-bottom: 16px; }
+  .card { background: #1d232e; border: 1px solid #2d3646; border-radius: 12px; padding: 12px 16px; margin-bottom: 12px; }
   .card h2 { font-size: 16px; margin: 0 0 6px; }
   .card .hint { color: #9aa5b3; font-size: 12.5px; margin: 0 0 14px; line-height: 1.5; }
   label { font-size: 13px; font-weight: 600; display: block; margin-bottom: 5px; color: #cfd6df; }
-  textarea, input, select { width: 100%; padding: 9px 10px; border: 1px solid #3a4557; border-radius: 7px; font-size: 14px; font-family: inherit; background: #171c25; color: #e8ebef; }
+  textarea, input, select { width: 100%; padding: 7px 10px; border: 1px solid #3a4557; border-radius: 7px; font-size: 14px; font-family: inherit; background: #171c25; color: #e8ebef; }
   textarea { resize: vertical; }
   textarea:focus, input:focus, select:focus { outline: 2px solid #2673dd; outline-offset: 0; border-color: #2673dd; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
   /* Trang Luồng chia mục đánh số đọc từ trên xuống: ① Kết nối ② Từ khóa
      ③ Ngưỡng lọc & tốc độ — mỗi mục 1 tiêu đề nhỏ, ngăn cách rõ ràng. */
-  .sec-head { font-size: 13.5px; font-weight: 700; color: #e8ebef; margin: 16px 0 8px; padding-top: 14px; border-top: 1px solid #2d3646; }
+  .sec-head { font-size: 13px; font-weight: 700; color: #e8ebef; margin: 10px 0 6px; padding-top: 9px; border-top: 1px solid #2d3646; }
   .sec-head:first-of-type { border-top: 0; padding-top: 0; margin-top: 4px; }
-  .grid-cookie { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; }
+  .grid-cookie { display: grid; grid-template-columns: 2.4fr 1fr auto; gap: 10px; align-items: end; }
   @media (max-width: 860px) { .grid-cookie { grid-template-columns: 1fr; } }
-  .grid5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+  .grid5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
   @media (max-width: 1100px) { .grid5 { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 640px) { .grid5 { grid-template-columns: 1fr; } }
   .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 12px; }
@@ -328,7 +328,7 @@
     <div class="tab-page" id="page-book">
       <div class="card">
         <h2>📚 Sổ từ khóa đã dùng (30 ngày)</h2>
-        <p class="hint">Từ khóa đã cào thật được ghi sổ dùng chung mọi luồng — tính năng ⚡ Tự động <b>không gọi lại</b> các từ trong sổ trong vòng 1 tháng. Chạy tay bằng từ đã dùng vẫn được, chỉ có cảnh báo trong nhật ký. Bấm ✕ cạnh một từ để xóa riêng từ đó khỏi sổ và dùng lại ngay.</p>
+        <p class="hint">Từ khóa đã cào thật được ghi sổ dùng chung mọi luồng — tính năng ⚡ Tự động <b>không gọi lại</b> các từ trong sổ trong vòng 1 tháng. Bấm Chạy với từ đã có trong sổ sẽ bị chặn và hiện popup báo từ bị chặn. Bấm ✕ cạnh một từ để xóa riêng từ đó khỏi sổ và dùng lại ngay.</p>
         <div class="muted" id="usedKwSummary">Đang tải sổ…</div>
         <div class="chips" id="usedKwList" style="margin-top:10px"></div>
         <div class="btns" style="margin-top:12px">
@@ -353,6 +353,23 @@
 
 <!-- ============ POPUP MINI CHAT CLAUDE — nổi góc dưới-phải (thay cho tab toàn trang cũ) ============ -->
 <button type="button" id="chatFab" title="Mở / đóng chat Muse">🤖 Chat Muse <span class="fab-dot" id="chatFabDot"></span><span class="fab-badge" id="chatFabBadge"></span></button>
+
+<!-- Popup chặn chạy: từ khóa đã dùng 30 ngày / cấm cào -->
+<div id="kwBlockModal" style="display:none; position:fixed; inset:0; z-index:310; background:rgba(0,0,0,.62); align-items:center; justify-content:center; padding:16px">
+  <div style="background:#1d232e; border:1px solid #7a3a3a; border-radius:12px; max-width:640px; width:100%; max-height:84vh; overflow-y:auto; padding:16px; box-shadow:0 18px 50px rgba(0,0,0,.62)">
+    <div style="display:flex; align-items:baseline; gap:8px">
+      <div style="font-size:15px; font-weight:700; flex:1">⛔ Không thể chạy</div>
+      <button type="button" class="mini-link" id="kwBlockClose">✕ Đóng</button>
+    </div>
+    <div class="muted" id="kwBlockMeta" style="margin:6px 0 10px"></div>
+    <div id="kwBlockList"></div>
+    <div class="muted" style="margin-top:10px">Muốn chạy lại các từ đã dùng: xóa chúng khỏi ô từ khóa, hoặc vào trang <b>📚 Sổ từ khóa</b> xóa từng từ khỏi sổ rồi chạy lại.</div>
+    <div class="btns" style="margin-top:14px">
+      <button class="btn-run btn-small" id="kwBlockRemove" type="button" style="flex:1">🗑 Xóa các từ này khỏi ô từ khóa</button>
+      <button class="btn-reset btn-small" id="kwBlockCancel" type="button">Đóng</button>
+    </div>
+  </div>
+</div>
 
 <!-- Popup xem trước từ khóa tự động sẽ cào -->
 <div id="kwPreviewModal" style="display:none; position:fixed; inset:0; z-index:300; background:rgba(0,0,0,.62); align-items:center; justify-content:center; padding:16px">
@@ -655,21 +672,17 @@ var CLUSTER_HTML =
   '<div class="sec-head">① Kết nối của luồng này</div>' +
   '<div class="grid-cookie">' +
     '<div>' +
-      '<label>Cookie Shopee của luồng này</label>' +
-      '<textarea class="f-cookie" rows="2" placeholder="Dán cookie Shopee — nếu có proxy thì viết dạng: cookie | host:port:user:pass"></textarea>' +
-      '<div class="muted f-cookie-status" style="margin-top:5px">Chưa lưu cookie trên máy này.</div>' +
+      '<label>Cookie Shopee của luồng này <span class="muted f-cookie-status" style="font-weight:400">— chưa lưu cookie trên máy này.</span></label>' +
+      '<textarea class="f-cookie" rows="1" placeholder="Dán cookie Shopee — nếu có proxy thì viết dạng: cookie | host:port:user:pass"></textarea>' +
     '</div>' +
     '<div>' +
       '<label>Số trang cào mỗi từ khóa</label>' +
       '<select class="f-maxProducts">' +
         '<option value="150">Trang 1</option><option value="600">Trang 3</option><option value="1200">Trang 5</option>' +
-        '<option value="3000">Trang 10</option><option value="max">Tối đa</option>' +
+        '<option value="3000">Trang 10</option><option value="max" selected>Tối đa</option>' +
       '</select>' +
-      '<div class="btns" style="margin-top:10px">' +
-        '<button class="btn-resume btn-small f-check-cookie" type="button">🍪 Kiểm tra cookie</button>' +
-        '<span class="muted">(tốn 1 lượt cào nhỏ)</span>' +
-      '</div>' +
     '</div>' +
+    '<button class="btn-resume btn-small f-check-cookie" type="button" title="Tốn 1 lượt cào nhỏ">🍪 Kiểm tra cookie</button>' +
   '</div>' +
   '<div class="ck-result f-ck-result"></div>' +
   '<div class="sec-head">② Từ khóa</div>' +
@@ -678,9 +691,9 @@ var CLUSTER_HTML =
     '<span class="muted f-kw-count">0/20 từ khóa</span>' +
     '<button type="button" class="mini-link f-kw-clear" title="Xóa hết từ khóa trong ô này">✕ Xóa hết</button>' +
   '</div>' +
-  '<textarea class="f-keywords" rows="3" placeholder="mỗi dòng 1 từ khóa" style="margin-top:6px"></textarea>' +
-  '<div class="tpl-block" style="margin-top:10px">' +
-    '<div style="font-size:13.5px; font-weight:700; margin-bottom:6px">⚡ Tự động — Muse tự tạo từ khóa cho Luồng này</div>' +
+  '<textarea class="f-keywords" rows="2" placeholder="mỗi dòng 1 từ khóa" style="margin-top:5px"></textarea>' +
+  '<div class="tpl-block" style="margin-top:8px; padding:9px 12px">' +
+    '<div style="font-size:13px; font-weight:700; margin-bottom:5px">⚡ Tự động — Muse tự tạo từ khóa cho Luồng này <span class="muted" style="font-weight:400; font-size:12px">(điền Link final cần đạt thì tự lặp cào → lọc → check tới khi đủ, tối đa 10 vòng)</span></div>' +
     '<div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end">' +
       '<label style="flex:2; min-width:200px; font-size:12.5px; color:#aeb8c4">Từ khóa gốc để đào sâu, cách nhau bằng | (trống = Muse tự chọn ngành đang hot ở SG)' +
         '<input class="f-auto-topic" placeholder="VD: steam mop | air fryer | skincare" style="width:100%; margin-top:3px"></label>' +
@@ -691,12 +704,11 @@ var CLUSTER_HTML =
       '<label style="font-size:12.5px; color:#aeb8c4">Số trang cào mỗi từ khóa' +
         '<select class="f-auto-maxProducts" style="display:block; margin-top:3px">' +
           '<option value="150">Trang 1</option><option value="600">Trang 3</option><option value="1200">Trang 5</option>' +
-          '<option value="3000">Trang 10</option><option value="max">Tối đa</option>' +
+          '<option value="3000">Trang 10</option><option value="max" selected>Tối đa</option>' +
         '</select></label>' +
       '<button class="btn-run btn-small f-kw-preview" type="button" title="Muse tạo từ khóa và hiện popup kiểm tra trước — ưng mới bấm Tạo từ khóa tự động trong popup">👁 Kiểm tra từ khóa sẽ cào</button>' +
     '</div>' +
-    '<div class="muted" style="margin-top:8px">Điền <b>Link final cần đạt</b> thì demo tự lặp xin từ khóa → cào → lọc → check tới khi đủ số link đạt (tối đa 10 vòng).</div>' +
-    '<div class="muted f-kw-auto-msg" style="min-height:16px; margin-top:6px"></div>' +
+    '<div class="muted f-kw-auto-msg" style="margin-top:5px"></div>' +
   '</div>' +
   '<div class="sec-head">③ Ngưỡng lọc &amp; tốc độ</div>' +
   '<div class="grid5">' +
@@ -804,10 +816,10 @@ function applySettings(c) {
 
 function renderCookieStatus(c, meta) {
   if (meta && meta.hasCookie) {
-    c.els.cookieStatus.innerHTML = 'Đã lưu cookie trên máy này (' + meta.cookieLen + ' ký tự' +
-      (meta.cookieTail ? ', cuối …' + esc(meta.cookieTail) : '') + '). Nhập cookie mới vào ô trên nếu muốn thay.';
+    c.els.cookieStatus.innerHTML = '— đã lưu (' + meta.cookieLen + ' ký tự' +
+      (meta.cookieTail ? ', cuối …' + esc(meta.cookieTail) : '') + '), dán cookie mới nếu muốn thay';
   } else {
-    c.els.cookieStatus.textContent = 'Chưa lưu cookie trên máy này.';
+    c.els.cookieStatus.textContent = '— chưa lưu cookie trên máy này';
   }
 }
 
@@ -871,7 +883,7 @@ function buildCluster(meta) {
   };
   tab.onclick = function () { selectTab(c); };
   if (meta) {
-    c.els.maxProducts.value = meta.maxProducts || '150';
+    c.els.maxProducts.value = meta.maxProducts || 'max';
     if (c.els.autoMaxProducts) c.els.autoMaxProducts.value = c.els.maxProducts.value;
     renderCookieStatus(c, meta);
   }
@@ -934,7 +946,11 @@ function buildCluster(meta) {
   };
   c.els.run.onclick = function () {
     persistSettings(c);
-    Promise.resolve(ensureSaved(c)).then(function () {
+    checkBlockedKeywords(c).then(function (blocked) {
+      if (blocked) { showKwBlockPopup(c, blocked); return 'BLOCKED'; }
+      return Promise.resolve(ensureSaved(c));
+    }).then(function (saved) {
+      if (saved === 'BLOCKED') return null;
       if (!c.tid) { alert('Chưa lưu được luồng này — hãy bấm "Lưu cấu hình" ở tab Kết nối API trước.'); return null; }
       return post('/api/run', {
         threadId: c.tid,
@@ -946,7 +962,8 @@ function buildCluster(meta) {
         crawlConcurrency: clampCrawlConc(c.els.crawlConcurrency.value)
       });
     }).then(function (r) {
-      if (r && !r.ok) alert(r.error || 'Không chạy được');
+      if (r && !r.ok && r.blocked) showKwBlockPopup(c, r.blocked);
+      else if (r && !r.ok) alert(r.error || 'Không chạy được');
       refresh();
     }).catch(function (e) { alert((e && e.message) || 'Không chạy được'); });
   };
@@ -970,7 +987,11 @@ function buildCluster(meta) {
   // dữ liệu đã lưu bằng ngưỡng đang hiện trong ô.
   function rerunStage(stageName) {
     persistSettings(c);
-    Promise.resolve(ensureSaved(c)).then(function () {
+    (stageName === 'crawl' ? checkBlockedKeywords(c) : Promise.resolve(null)).then(function (blocked) {
+      if (blocked) { showKwBlockPopup(c, blocked); return 'BLOCKED'; }
+      return Promise.resolve(ensureSaved(c));
+    }).then(function (saved) {
+      if (saved === 'BLOCKED') return null;
       if (!c.tid) { alert('Chưa lưu được luồng này — hãy bấm "Lưu cấu hình" ở tab Kết nối API trước.'); return null; }
       var body = { threadId: c.tid, stage: stageName, checkConcurrency: clampConc(c.els.checkConcurrency.value), crawlConcurrency: clampCrawlConc(c.els.crawlConcurrency.value) };
       if (stageName === 'crawl') body.keywords = c.els.keywords.value;
@@ -981,7 +1002,8 @@ function buildCluster(meta) {
       }
       return post('/api/rerun-stage', body);
     }).then(function (r) {
-      if (r && !r.ok) alert(r.error || 'Không chạy lại được');
+      if (r && !r.ok && r.blocked) showKwBlockPopup(c, r.blocked);
+      else if (r && !r.ok) alert(r.error || 'Không chạy lại được');
       refresh();
     }).catch(function (e) { alert((e && e.message) || 'Không chạy lại được'); });
   }
@@ -2697,6 +2719,65 @@ function updatePreviewStatus(st, hist) {
   }
 }
 function closeKwPreview() { $('kwPreviewModal').style.display = 'none'; }
+
+// ---- ⛔ Popup chặn chạy: từ khóa đã dùng 30 ngày / cấm cào ----
+var kwBlockCluster = null;
+var kwBlockWords = [];
+function showKwBlockPopup(c, blocked) {
+  kwBlockCluster = c;
+  var used = (blocked && blocked.used) || [];
+  var banned = (blocked && blocked.banned) || [];
+  kwBlockWords = used.concat(banned);
+  $('kwBlockMeta').innerHTML = 'Trong ô từ khóa của ' + esc(clusterName(c)) + ' có <b>' + kwBlockWords.length +
+    ' từ không được chạy</b> — dù chỉ 1 từ lẫn trong danh sách cũng không chạy được:';
+  var html = '';
+  if (used.length) {
+    html += '<div style="margin-bottom:6px"><b>📚 Đã dùng trong 30 ngày qua (' + used.length + '):</b></div>' +
+      '<div class="chips">' + used.map(function (k) { return '<span class="chip">' + esc(k) + '</span>'; }).join('') + '</div>';
+  }
+  if (banned.length) {
+    html += '<div style="margin:10px 0 6px"><b>🚫 Thuộc danh sách cấm cào (' + banned.length + '):</b></div>' +
+      '<div class="chips">' + banned.map(function (k) { return '<span class="chip">' + esc(k) + '</span>'; }).join('') + '</div>';
+  }
+  $('kwBlockList').innerHTML = html;
+  $('kwBlockModal').style.display = 'flex';
+}
+function closeKwBlock() { $('kwBlockModal').style.display = 'none'; }
+$('kwBlockClose').onclick = closeKwBlock;
+$('kwBlockCancel').onclick = closeKwBlock;
+$('kwBlockModal').addEventListener('click', function (ev) {
+  if (ev.target === $('kwBlockModal')) closeKwBlock();
+});
+$('kwBlockRemove').onclick = function () {
+  var c = kwBlockCluster;
+  if (c) {
+    var bad = {};
+    kwBlockWords.forEach(function (k) { bad[String(k).toLowerCase()] = true; });
+    c.els.keywords.value = c.els.keywords.value.split('\n')
+      .filter(function (line) { return !bad[line.trim().toLowerCase()]; }).join('\n');
+    persistSettings(c);
+    updateKwCount(c);
+  }
+  closeKwBlock();
+};
+// Kiểm tra ô từ khóa trước khi chạy/cào lại: trả blocked hoặc null
+function checkBlockedKeywords(c) {
+  var kws = c.els.keywords.value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+  if (!kws.length) return Promise.resolve(null);
+  return Promise.all([
+    fetch('/api/used-keywords').then(function (r) { return r.json(); }).catch(function () { return null; }),
+    fetch('/api/banned-keywords').then(function (r) { return r.json(); }).catch(function () { return null; })
+  ]).then(function (rs) {
+    var usedSet = {};
+    ((rs[0] && rs[0].keywords) || []).forEach(function (k) { usedSet[String(k).toLowerCase()] = true; });
+    var bannedTerms = (rs[1] && rs[1].terms) || [];
+    var blocked = {
+      used: kws.filter(function (k) { return usedSet[k.toLowerCase()]; }),
+      banned: kws.filter(function (k) { return isBannedKwClient(k, bannedTerms); })
+    };
+    return (blocked.used.length || blocked.banned.length) ? blocked : null;
+  });
+}
 $('kwPreviewClose').onclick = closeKwPreview;
 $('kwPreviewCancel').onclick = closeKwPreview;
 $('kwPreviewModal').addEventListener('click', function (ev) {
