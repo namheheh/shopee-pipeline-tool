@@ -638,9 +638,11 @@ var CLUSTER_HTML =
       '<div style="display:flex; align-items:baseline; gap:8px; margin-top:12px">' +
         '<label style="margin:0">Từ khóa (mỗi dòng 1 từ khóa, tối đa 20)</label>' +
         '<span class="muted f-kw-count">0/20 từ khóa</span>' +
+        '<button type="button" class="mini-link f-kw-auto" title="Muse tự tạo 20 từ khóa Shopee SG và tự nhập vào ô này">⚡ Tự động</button>' +
         '<button type="button" class="mini-link f-kw-clear" title="Xóa hết từ khóa trong ô này">✕ Xóa hết</button>' +
       '</div>' +
       '<textarea class="f-keywords" rows="3" placeholder="mỗi dòng 1 từ khóa"></textarea>' +
+      '<div class="muted f-kw-auto-msg" style="min-height:14px; margin-top:3px"></div>' +
     '</div>' +
   '</div>' +
   '<div class="grid4">' +
@@ -779,6 +781,8 @@ function buildCluster(meta) {
       keywords: q('.f-keywords'),
       kwCount: q('.f-kw-count'),
       kwClear: q('.f-kw-clear'),
+      kwAuto: q('.f-kw-auto'),
+      kwAutoMsg: q('.f-kw-auto-msg'),
       minSold: q('.f-minSold'),
       minCommission: q('.f-minCommission'),
       productType: q('.f-productType'),
@@ -819,6 +823,12 @@ function buildCluster(meta) {
     c.els.keywords.value = '';
     persistSettings(c);
     c.els.keywords.focus();
+  };
+  // Nút ⚡ Tự động ngay trong trang Luồng (bản 2026.12.10-16): Muse tự
+  // tạo 20 từ khóa ngành hot SG và tự nhập vào ô của chính Luồng này.
+  // Muốn chọn chủ đề/số lượng thì dùng tab ⚡ Tự động trong popup chat.
+  if (c.els.kwAuto) c.els.kwAuto.onclick = function () {
+    enqueueAutoKw(c, 20, '', c.els.kwAutoMsg, c.els.kwAuto);
   };
   updateKwCount(c);
 
@@ -2367,11 +2377,32 @@ $('kwCustomPresets').addEventListener('click', function (ev) {
 });
 
 // ---- ⚡ TỪ KHÓA TỰ ĐỘNG (bản 2026.12.10-15) ----
-// Tab con nằm giữa 🔑 Từ khóa và 🧰 Công cụ: bấm 1 nút -> Muse tự tạo
-// từ khóa -> demo TỰ NHẬP vào ô từ khóa của Luồng đã chọn (nối thêm,
-// khử trùng, cắt ở tối đa 20 dòng trong ô). Khối từ khóa vẫn hiện ở tab
-// 🔑 Từ khóa như mọi câu hỏi xin từ khóa khác.
-var autoJob = null; // { jobId, tid } đang chờ kết quả để tự nhập vào ô Luồng
+// Tab con nằm giữa 🔑 Từ khóa và 🧰 Công cụ + nút ⚡ Tự động ngay trong
+// trang từng Luồng (bản -16): bấm nút -> Muse tự tạo từ khóa -> demo TỰ
+// NHẬP vào ô từ khóa của Luồng đích (nối thêm, khử trùng, cắt ở tối đa 20
+// dòng trong ô). Khối từ khóa vẫn hiện ở tab 🔑 Từ khóa như mọi câu hỏi
+// xin từ khóa khác. Nhiều Luồng bấm cùng lúc được (mỗi job theo dõi riêng).
+var autoJobs = []; // [{ jobId, tid, msgEl, btn }] đang chờ kết quả để tự nhập
+function buildAutoPrompt(n, topic) {
+  return 'Tạo cho tôi ' + n + ' từ khóa tìm kiếm Shopee Singapore (tiếng Anh, như người mua thật hay gõ) ' +
+    (topic
+      ? 'về chủ đề: ' + topic + '.'
+      : 'thuộc các ngành hàng đang bán chạy ở Singapore, dễ có hoa hồng affiliate (gia dụng, thiết bị điện, mỹ phẩm, mẹ & bé, phụ kiện…).');
+}
+function enqueueAutoKw(c, n, topic, msgEl, btn) {
+  if (btn) btn.disabled = true;
+  if (msgEl) msgEl.innerHTML = '<span class="muted">⏳ Đang xếp hàng đợi — Muse tạo xong sẽ tự nhập vào ô từ khóa của ' + esc(clusterName(c)) + '…</span>';
+  claudeEnqueue(buildAutoPrompt(n, topic), { wrapKeywords: true }).then(function (r) {
+    if (r && r.jobId) autoJobs.push({ jobId: r.jobId, tid: c.tid, msgEl: msgEl, btn: btn });
+    else {
+      if (btn) btn.disabled = false;
+      if (msgEl) msgEl.innerHTML = '<span class="no">✘ Không xếp được job tạo từ khóa.</span>';
+    }
+  }).catch(function () {
+    if (btn) btn.disabled = false;
+    if (msgEl) msgEl.innerHTML = '<span class="no">✘ Không gọi được server demo.</span>';
+  });
+}
 function refreshAutoTargets() {
   var sel = $('autoTarget');
   if (!sel) return;
@@ -2395,62 +2426,57 @@ $('btnAutoKw').onclick = function () {
   n = Math.max(5, Math.min(50, n));
   $('autoCount').value = n;
   var topic = $('autoTopic').value.trim();
-  var prompt = 'Tạo cho tôi ' + n + ' từ khóa tìm kiếm Shopee Singapore (tiếng Anh, như người mua thật hay gõ) ' +
-    (topic
-      ? 'về chủ đề: ' + topic + '.'
-      : 'thuộc các ngành hàng đang bán chạy ở Singapore, dễ có hoa hồng affiliate (gia dụng, thiết bị điện, mỹ phẩm, mẹ & bé, phụ kiện…).');
-  if (msg) msg.innerHTML = '<span class="muted">⏳ Đang xếp hàng đợi — Muse tạo xong sẽ tự nhập vào ô từ khóa của ' + esc(clusterName(c)) + '…</span>';
-  claudeEnqueue(prompt, { wrapKeywords: true }).then(function (r) {
-    if (r && r.jobId) autoJob = { jobId: r.jobId, tid: c.tid };
-    else if (msg) msg.innerHTML = '<span class="no">✘ Không xếp được job tạo từ khóa.</span>';
-  }).catch(function () {
-    if (msg) msg.innerHTML = '<span class="no">✘ Không gọi được server demo.</span>';
-  });
+  enqueueAutoKw(c, n, topic, msg, $('btnAutoKw'));
 };
-// Chốt kết quả job tự động: xong thì TỰ NHẬP từ khóa vào ô của Luồng đích
-// đúng 1 lần (autoJob bị xóa ngay sau khi xử lý, poll sau không nhập lại).
+// Chốt kết quả các job tự động: xong thì TỰ NHẬP từ khóa vào ô của Luồng
+// đích đúng 1 lần (job bị gỡ khỏi danh sách theo dõi ngay sau khi xử lý,
+// poll sau không nhập lại) và mở khóa nút đã bấm.
 function updateAutoStatus(st, hist) {
-  if (!autoJob) return;
-  var msg = $('autoMsg');
-  var job = claudeJobStatus(st, autoJob.jobId);
-  var he = bridgeHistEntry(hist, autoJob.jobId);
-  if (job && (job.status === 'queued' || job.status === 'running')) {
-    if (msg) msg.innerHTML = '<span class="muted">⏳ Muse đang tạo từ khóa…</span>';
-    return;
-  }
-  if ((job && job.status === 'error') || (he && he.ok === false)) {
-    var errTxt = (job && job.error) || (he && he.text) || 'không rõ';
-    if (msg) msg.innerHTML = '<span class="no">✘ ' + esc(trunc(String(errTxt).replace(/^⚠\s*/, ''), 140)) + '</span>';
-    autoJob = null;
-    return;
-  }
-  if ((job && job.status === 'done') || he) {
-    var kws = he ? (he.keywords || []) : [];
-    var c = autoJob.tid ? clusterByTid(autoJob.tid) : (clusterList[0] || null);
-    autoJob = null;
-    if (!kws.length) {
-      if (msg) msg.innerHTML = '<span class="no">⚠ Muse đã trả lời nhưng không tách được từ khóa nào — xem ở tab Chat, hoặc bấm tạo lại.</span>';
-      return;
+  if (!autoJobs.length) return;
+  autoJobs = autoJobs.filter(function (aj) {
+    var msg = aj.msgEl;
+    var job = claudeJobStatus(st, aj.jobId);
+    var he = bridgeHistEntry(hist, aj.jobId);
+    if (job && (job.status === 'queued' || job.status === 'running')) {
+      if (msg) msg.innerHTML = '<span class="muted">⏳ Muse đang tạo từ khóa…</span>';
+      return true;
     }
-    if (!c) {
-      if (msg) msg.innerHTML = '<span class="no">⚠ Đã tạo ' + kws.length + ' từ khóa nhưng Luồng đích không còn — khối từ khóa nằm ở tab 🔑 Từ khóa, đẩy tay giúp tôi.</span>';
-      return;
+    if ((job && job.status === 'error') || (he && he.ok === false)) {
+      var errTxt = (job && job.error) || (he && he.text) || 'không rõ';
+      if (msg) msg.innerHTML = '<span class="no">✘ ' + esc(trunc(String(errTxt).replace(/^⚠\s*/, ''), 140)) + '</span>';
+      if (aj.btn) aj.btn.disabled = false;
+      return false;
     }
-    var prevCount = kwLineCount(c.els.keywords.value);
-    var m = mergeHotKeywords(c.els.keywords.value, kws);
-    var lines = m.text.split('\n').filter(function (s) { return s.trim(); });
-    var cut = 0;
-    if (lines.length > 20) { cut = lines.length - 20; lines = lines.slice(0, 20); }
-    c.els.keywords.value = lines.join('\n');
-    persistSettings(c);
-    if (msg) {
-      msg.innerHTML = '<span class="ok">✔ Đã tự nhập ' + (lines.length - prevCount) + ' từ khóa vào ô của ' +
-        esc(clusterName(c)) + ' (ô đang có ' + lines.length + '/20' +
-        (m.skipped ? ', bỏ qua ' + m.skipped + ' từ đã có' : '') +
-        (cut ? ', cắt ' + cut + ' từ vượt quá 20' : '') +
-        ').</span> Mở tab ' + esc(clusterName(c)) + ' để xem / bấm Chạy.';
+    if ((job && job.status === 'done') || he) {
+      var kws = he ? (he.keywords || []) : [];
+      var c = aj.tid ? clusterByTid(aj.tid) : (clusterList[0] || null);
+      if (aj.btn) aj.btn.disabled = false;
+      if (!kws.length) {
+        if (msg) msg.innerHTML = '<span class="no">⚠ Muse đã trả lời nhưng không tách được từ khóa nào — xem ở tab Chat, hoặc bấm tạo lại.</span>';
+        return false;
+      }
+      if (!c) {
+        if (msg) msg.innerHTML = '<span class="no">⚠ Đã tạo ' + kws.length + ' từ khóa nhưng Luồng đích không còn — khối từ khóa nằm ở tab 🔑 Từ khóa, đẩy tay giúp tôi.</span>';
+        return false;
+      }
+      var prevCount = kwLineCount(c.els.keywords.value);
+      var m = mergeHotKeywords(c.els.keywords.value, kws);
+      var lines = m.text.split('\n').filter(function (s) { return s.trim(); });
+      var cut = 0;
+      if (lines.length > 20) { cut = lines.length - 20; lines = lines.slice(0, 20); }
+      c.els.keywords.value = lines.join('\n');
+      persistSettings(c);
+      if (msg) {
+        msg.innerHTML = '<span class="ok">✔ Đã tự nhập ' + (lines.length - prevCount) + ' từ khóa vào ô của ' +
+          esc(clusterName(c)) + ' (ô đang có ' + lines.length + '/20' +
+          (m.skipped ? ', bỏ qua ' + m.skipped + ' từ đã có' : '') +
+          (cut ? ', cắt ' + cut + ' từ vượt quá 20' : '') +
+          ').</span>';
+      }
+      return false;
     }
-  }
+    return true;
+  });
 }
 Array.prototype.forEach.call(document.querySelectorAll('#claudePanel [data-preset]'), function (b) {
   b.onclick = function () {

@@ -300,7 +300,9 @@ trong trang quản trị Muse2API.
     (điền **chủ đề** nếu muốn, để trống thì Muse tự chọn ngành đang hot; chọn
     **số từ khóa** và **Luồng đích**) rồi demo **tự nhập vào ô từ khóa** của Luồng
     đó — nối thêm, khử trùng, tối đa 20 từ trong ô. Khối từ khóa vẫn hiện ở tab
-    🔑 Từ khóa như thường.
+    🔑 Từ khóa như thường. Ngay trong trang từng Luồng, cạnh ô từ khóa cũng có
+    nút **⚡ Tự động** — bấm là Muse tự tạo 20 từ khóa ngành hot và tự nhập vào
+    ô của chính Luồng đó, khỏi mở popup.
   - **🧰 Công cụ**: khối **🔌 Muse2API** — dòng trạng thái tiến trình (demo
     tự chạy ngầm + tự sinh key), nút **▶ Khởi động** / **↻ Khởi động lại**,
     nút **🌐 Mở trang quản trị Muse2API** (nơi đăng nhập tài khoản Muse
