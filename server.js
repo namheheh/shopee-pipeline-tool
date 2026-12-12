@@ -626,6 +626,17 @@ function classifyPartnerError(t, o) {
         '). ' + label + ' đã dừng ở khâu cào. Đợi qua ngày mới hoặc nâng gói rồi bấm "Chạy tiếp".'
     };
   }
+  // 2b) Shopee gate 418: cổng chống bot chặn tìm kiếm trên phiên/IP này.
+  // Không phải cookie hết hạn — chờ gate nhả, đăng nhập lại lấy cookie
+  // mới, giảm song song/độ sâu, hoặc gắn proxy đổi IP.
+  if (/gate\s*418|\b418\b/.test(low)) {
+    return {
+      type: 'gate',
+      message: 'Shopee đang chặn tìm kiếm (gate 418) trên phiên/IP của ' + label +
+        ' — đây là cổng chống bot, không phải cookie hết hạn. ' + label +
+        ' đã dừng ở khâu cào, tiến độ đã lưu. Cách xử lý: chờ 30–60 phút rồi bấm "Chạy tiếp"; hoặc đăng nhập lại Shopee bằng trình duyệt, tìm kiếm thử vài từ rồi lấy cookie mới dán vào; giảm Từ khóa cào song song xuống 3–5 và Số trang cào xuống Trang 1–3; có proxy thì gắn dạng cookie | host:port:user:pass để đổi IP.'
+    };
+  }
   // 3) Cookie hết hạn / không hợp lệ
   var cookieSignal =
     /cookie|login|đăng nhập|session|unauthor|token expired|invalid cookie/.test(low) ||
@@ -967,23 +978,29 @@ async function stageCrawlApi(t) {
         if (firstErr || t.stopRequested || !pendingIdx.length) { maybeResolve(); return; }
         launch();
       }
+      // Phóng request GIÃN CÁCH 2 giây/lượt thay vì bắn ồ ạt cùng lúc:
+      // 10 request tìm kiếm đồng thời trên 1 cookie là kiểu dễ bị Shopee
+      // gate 418 nhất (tool cào lần lượt từng từ thường không dính).
+      var launchTimer = null;
       function launch() {
-        while (!firstErr && !t.stopRequested && activeCount < parallelN && pendingIdx.length) {
-          var ki2 = pendingIdx.shift();
-          activeCount++;
-          cr.currentIndex = ki2 + 1;
-          if (!Array.isArray(cr.runningKeywords)) cr.runningKeywords = [];
-          cr.runningKeywords.push(keywords[ki2]);
-          cr.currentKeyword = cr.runningKeywords[0];
-          saveThreadState(t);
-          crawlOneKeyword(ki2).then(function () {
-            activeCount--;
-            step();
-          }, function (err) {
-            activeCount--;
-            if (!firstErr) firstErr = err;
-            step();
-          });
+        if (firstErr || t.stopRequested || !pendingIdx.length || activeCount >= parallelN) { maybeResolve(); return; }
+        var ki2 = pendingIdx.shift();
+        activeCount++;
+        cr.currentIndex = ki2 + 1;
+        if (!Array.isArray(cr.runningKeywords)) cr.runningKeywords = [];
+        cr.runningKeywords.push(keywords[ki2]);
+        cr.currentKeyword = cr.runningKeywords[0];
+        saveThreadState(t);
+        crawlOneKeyword(ki2).then(function () {
+          activeCount--;
+          step();
+        }, function (err) {
+          activeCount--;
+          if (!firstErr) firstErr = err;
+          step();
+        });
+        if (pendingIdx.length && activeCount < parallelN && !firstErr && !t.stopRequested) {
+          launchTimer = setTimeout(launch, 2000);
         }
         maybeResolve();
       }
