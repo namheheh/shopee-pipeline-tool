@@ -23,15 +23,16 @@
      ③ Ngưỡng lọc & tốc độ — mỗi mục 1 tiêu đề nhỏ, ngăn cách rõ ràng. */
   .sec-head { font-size: 13px; font-weight: 700; color: #e8ebef; margin: 10px 0 6px; padding-top: 9px; border-top: 1px solid #2d3646; }
   .sec-head:first-of-type { border-top: 0; padding-top: 0; margin-top: 4px; }
-  .grid-cookie { display: grid; grid-template-columns: minmax(0, 1.5fr) 170px auto; gap: 10px; align-items: end; }
+  .grid-cookie { display: grid; grid-template-columns: 170px auto; gap: 10px; align-items: end; margin-top: 8px; }
+  .cookie-row textarea { width: 100%; }
   .grid-cookie .f-check-cookie, .auto-row .f-kw-preview { height: 37px; white-space: nowrap; }
   @media (max-width: 860px) { .grid-cookie { grid-template-columns: 1fr; } }
   .grid5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
-  .auto-row { display: grid; grid-template-columns: 1fr 90px 140px 160px auto; gap: 10px; align-items: end; }
+  .auto-row { display: grid; grid-template-columns: 90px 140px 160px auto; gap: 10px; align-items: end; margin-top: 8px; }
   .auto-row label { display: block; min-width: 0; }
   .auto-row .lb { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .auto-row input, .auto-row select { width: 100% !important; }
-  @media (max-width: 1100px) { .auto-row { grid-template-columns: 1fr 90px 140px; } }
+  @media (max-width: 1100px) { .auto-row { grid-template-columns: 90px 140px 160px; } }
   @media (max-width: 640px) { .auto-row { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 1100px) { .grid5 { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 640px) { .grid5 { grid-template-columns: 1fr; } }
@@ -677,11 +678,11 @@ var CLUSTER_HTML =
     '<button type="button" class="btn-del" title="Xóa luồng này">× Xóa luồng</button>' +
   '</div>' +
   '<div class="sec-head">① Kết nối của luồng này</div>' +
+  '<div class="cookie-row">' +
+    '<label>Cookie Shopee của luồng này <span class="muted f-cookie-status" style="font-weight:400">— chưa lưu cookie trên máy này.</span></label>' +
+    '<textarea class="f-cookie" rows="1" placeholder="Dán cookie Shopee — nếu có proxy thì viết dạng: cookie | host:port:user:pass"></textarea>' +
+  '</div>' +
   '<div class="grid-cookie">' +
-    '<div>' +
-      '<label>Cookie Shopee của luồng này <span class="muted f-cookie-status" style="font-weight:400">— chưa lưu cookie trên máy này.</span></label>' +
-      '<textarea class="f-cookie" rows="1" placeholder="Dán cookie Shopee — nếu có proxy thì viết dạng: cookie | host:port:user:pass"></textarea>' +
-    '</div>' +
     '<div>' +
       '<label>Số trang cào mỗi từ khóa</label>' +
       '<select class="f-maxProducts">' +
@@ -701,9 +702,9 @@ var CLUSTER_HTML =
   '<textarea class="f-keywords" rows="2" placeholder="mỗi dòng 1 từ khóa" style="margin-top:5px"></textarea>' +
   '<div class="tpl-block" style="margin-top:8px; padding:9px 12px">' +
     '<div style="font-size:13px; font-weight:700; margin-bottom:5px">⚡ Tự động — Muse tự tạo từ khóa cho Luồng này <span class="muted" style="font-weight:400; font-size:12px">(điền Link final cần đạt thì tự lặp cào → lọc → check tới khi đủ, tối đa 10 vòng)</span></div>' +
+    '<label style="display:block; font-size:12.5px; color:#aeb8c4"><span class="lb">Từ khóa gốc để đào sâu, cách nhau bằng | (trống = Muse tự chọn ngành đang hot ở SG)</span>' +
+      '<input class="f-auto-topic" placeholder="VD: steam mop | air fryer | skincare" style="width:100%; margin-top:3px"></label>' +
     '<div class="auto-row">' +
-      '<label style="flex:2; min-width:200px; font-size:12.5px; color:#aeb8c4"><span class="lb">Từ khóa gốc để đào sâu, cách nhau bằng | (trống = Muse tự chọn ngành đang hot ở SG)</span>' +
-        '<input class="f-auto-topic" placeholder="VD: steam mop | air fryer | skincare" style="width:100%; margin-top:3px"></label>' +
       '<label style="font-size:12.5px; color:#aeb8c4"><span class="lb">Số từ khóa</span>' +
         '<input class="f-auto-count" type="number" min="5" max="50" step="1" value="20" style="width:84px; display:block; margin-top:3px"></label>' +
       '<label style="font-size:12.5px; color:#aeb8c4"><span class="lb">Link final cần đạt</span>' +
