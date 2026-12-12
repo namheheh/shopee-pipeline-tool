@@ -718,6 +718,12 @@ var CLUSTER_HTML =
         '</select></label>' +
       '<button class="btn-run btn-small f-kw-preview" type="button" title="Muse tạo từ khóa và hiện popup kiểm tra trước — ưng mới bấm Tạo từ khóa tự động trong popup">👁 Kiểm tra từ khóa sẽ cào</button>' +
     '</div>' +
+    '<div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:8px">' +
+      '<label style="display:flex; gap:6px; align-items:center; cursor:pointer"><input type="checkbox" class="f-sched-on" style="width:auto"> ⏰ Hẹn giờ chạy tự động</label>' +
+      '<input type="time" class="f-sched-time" value="07:00" style="width:120px">' +
+      '<select class="f-sched-days" style="width:150px"><option value="daily">Mỗi ngày</option><option value="weekdays">Thứ 2 – Thứ 6</option><option value="mon-sat">Thứ 2 – Thứ 7</option></select>' +
+      '<span class="muted f-sched-msg" style="font-size:12.5px"></span>' +
+    '</div>' +
     '<div class="muted f-kw-auto-msg" style="margin-top:5px"></div>' +
   '</div>' +
   '<div class="sec-head">③ Ngưỡng lọc &amp; tốc độ</div>' +
@@ -869,6 +875,10 @@ function buildCluster(meta) {
       autoTopic: q('.f-auto-topic'),
       autoCount: q('.f-auto-count'),
       autoMaxProducts: q('.f-auto-maxProducts'),
+      schedOn: q('.f-sched-on'),
+      schedTime: q('.f-sched-time'),
+      schedDays: q('.f-sched-days'),
+      schedMsg: q('.f-sched-msg'),
       minSold: q('.f-minSold'),
       minCommission: q('.f-minCommission'),
       productType: q('.f-productType'),
@@ -896,7 +906,16 @@ function buildCluster(meta) {
     c.els.maxProducts.value = meta.maxProducts || 'max';
     if (c.els.autoMaxProducts) c.els.autoMaxProducts.value = c.els.maxProducts.value;
     renderCookieStatus(c, meta);
+    if (meta.schedule) {
+      if (c.els.schedOn) c.els.schedOn.checked = meta.schedule.enabled === true;
+      if (c.els.schedTime && meta.schedule.time) c.els.schedTime.value = meta.schedule.time;
+      if (c.els.schedDays && meta.schedule.days) c.els.schedDays.value = meta.schedule.days;
+      renderSchedMsg(c, meta.schedule);
+    }
   }
+  [c.els.schedOn, c.els.schedTime, c.els.schedDays].forEach(function (el) {
+    if (el) el.addEventListener('change', function () { saveSchedule(c); });
+  });
   c.els.cookie.addEventListener('input', function () { c.cookieDirty = true; });
   // Hai ô Số trang cào (mục ① và khối ⚡ Tự động) là cùng một giá trị của
   // Luồng — đổi ô nào thì ô kia theo ngay.
@@ -2729,6 +2748,37 @@ function updatePreviewStatus(st, hist) {
   }
 }
 function closeKwPreview() { $('kwPreviewModal').style.display = 'none'; }
+function renderSchedMsg(c, sc) {
+  if (!c.els.schedMsg) return;
+  if (!sc || !sc.enabled) { c.els.schedMsg.textContent = 'Tới giờ hẹn, demo tự chạy vòng lặp đủ Link final ở trên (máy + demo phải đang mở; mở muộn trong ngày vẫn chạy bù 1 lần).'; return; }
+  var daysLabel = sc.days === 'weekdays' ? 'Thứ 2 – Thứ 6' : (sc.days === 'mon-sat' ? 'Thứ 2 – Thứ 7' : 'mỗi ngày');
+  c.els.schedMsg.innerHTML = '✔ Đã hẹn <b>' + esc(sc.time) + '</b> ' + daysLabel + ' — mục tiêu ' + sc.target + ' link final.';
+}
+function saveSchedule(c) {
+  var target = Math.floor(Number(c.els.autoTarget && c.els.autoTarget.value) || 0);
+  if (c.els.schedOn && c.els.schedOn.checked && target < 1) {
+    c.els.schedOn.checked = false;
+    if (c.els.schedMsg) c.els.schedMsg.innerHTML = '<span style="color:#ffb3a0">Điền Link final cần đạt trước rồi mới bật hẹn giờ được.</span>';
+    return;
+  }
+  post('/api/schedule', {
+    threadId: c.tid,
+    schedule: {
+      enabled: !!(c.els.schedOn && c.els.schedOn.checked),
+      time: c.els.schedTime ? c.els.schedTime.value : '07:00',
+      days: c.els.schedDays ? c.els.schedDays.value : 'daily',
+      topic: c.els.autoTopic ? c.els.autoTopic.value.trim() : '',
+      target: target,
+      minSold: Number(c.els.minSold.value) || 0,
+      minCommission: Number(c.els.minCommission.value) || 0,
+      productType: c.els.productType.value,
+      crawlConcurrency: Number(c.els.crawlConcurrency.value) || 10,
+      checkConcurrency: Number(c.els.checkConcurrency.value) || 50,
+      maxProducts: c.els.autoMaxProducts ? c.els.autoMaxProducts.value : c.els.maxProducts.value
+    }
+  }).then(function (r) { renderSchedMsg(c, r.schedule); })
+    .catch(function (e) { if (c.els.schedMsg) c.els.schedMsg.textContent = 'Lưu hẹn giờ lỗi: ' + e.message; });
+}
 
 // ---- ⛔ Popup chặn chạy: từ khóa đã dùng 30 ngày / cấm cào ----
 var kwBlockCluster = null;

@@ -217,7 +217,8 @@ function loadConfig() {
           return {
             id: sanitizeId(th.id) || ('t' + (i + 1)),
             cookie: String(th.cookie || ''),
-            maxProducts: validMaxProducts(th.maxProducts, defMp)
+            maxProducts: validMaxProducts(th.maxProducts, defMp),
+            schedule: sanitizeSchedule(th.schedule)
           };
         });
       } else if (Array.isArray(c.cookies) && c.cookies.length) {
@@ -252,7 +253,7 @@ function saveConfig() {
       muse2apiKeywordAccountId: sanitizeAccountId(localConfig.muse2apiKeywordAccountId),
       autoCheckUpdate: localConfig.autoCheckUpdate !== false,
       threads: localConfig.threads.map(function (th) {
-        return { id: th.id, cookie: th.cookie, maxProducts: th.maxProducts };
+        return { id: th.id, cookie: th.cookie, maxProducts: th.maxProducts, schedule: sanitizeSchedule(th.schedule) };
       })
     }, null, 1), 'utf8');
     fs.renameSync(tmp, CONFIG_FILE);
@@ -271,9 +272,31 @@ function maskKey(k) {
 var threads = {};     // id -> { id, cookie, maxProducts, state, running, stopRequested, dead }
 var threadOrder = []; // thứ tự hiển thị các luồng
 
+function sanitizeSchedule(s) {
+  if (!s || typeof s !== 'object') return null;
+  var time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(s.time || '')) ? String(s.time) : '07:00';
+  var days = ['daily', 'weekdays', 'mon-sat'].indexOf(s.days) !== -1 ? s.days : 'daily';
+  var target = Math.floor(Number(s.target) || 0);
+  return {
+    enabled: s.enabled === true,
+    time: time,
+    days: days,
+    topic: typeof s.topic === 'string' ? s.topic.trim().slice(0, 500) : '',
+    target: (target >= 1 && target <= 10000) ? target : 100,
+    minSold: Math.max(0, Number(s.minSold) || 0),
+    minCommission: Math.max(0, Number(s.minCommission) || 0),
+    productType: ['Nội địa', 'Ngoài nước (CB)', 'Cả hai'].indexOf(s.productType) !== -1 ? s.productType : 'Cả hai',
+    crawlConcurrency: clampCrawlConcurrency(Number(s.crawlConcurrency), CRAWL_CONCURRENCY_DEFAULT),
+    checkConcurrency: clampCheckConcurrency(Number(s.checkConcurrency), CHECK_CONCURRENCY_DEFAULT),
+    maxProducts: validMaxProducts(s.maxProducts, 'max'),
+    lastRunDate: /^\d{4}-\d{2}-\d{2}$/.test(String(s.lastRunDate || '')) ? String(s.lastRunDate) : ''
+  };
+}
+
 function makeThread(cfgTh) {
   return {
     id: cfgTh.id,
+    schedule: sanitizeSchedule(cfgTh.schedule),
     cookie: cfgTh.cookie || '',
     maxProducts: cfgTh.maxProducts || 'max',
     state: emptyState(),
@@ -359,6 +382,7 @@ function applyConfigThreads(list) {
     } else {
       t.cookie = cfgTh.cookie;
       t.maxProducts = cfgTh.maxProducts;
+      if (cfgTh.schedule !== undefined) t.schedule = sanitizeSchedule(cfgTh.schedule);
     }
     newOrder.push(t.id);
     seen[t.id] = true;
@@ -375,7 +399,8 @@ function applyConfigThreads(list) {
   });
   threadOrder = newOrder;
   localConfig.threads = list.map(function (cfgTh) {
-    return { id: cfgTh.id, cookie: cfgTh.cookie, maxProducts: cfgTh.maxProducts };
+    var rt = threads[cfgTh.id];
+    return { id: cfgTh.id, cookie: cfgTh.cookie, maxProducts: cfgTh.maxProducts, schedule: sanitizeSchedule(cfgTh.schedule !== undefined ? cfgTh.schedule : (rt ? rt.schedule : null)) };
   });
 }
 
@@ -1788,7 +1813,8 @@ function publicConfig() {
         hasCookie: !!ck.trim(),
         cookieLen: ck.length,
         cookieTail: ck.length > 4 ? ck.slice(-4) : '',
-        maxProducts: t.maxProducts || '150'
+        maxProducts: t.maxProducts || '150',
+        schedule: t.schedule || null
       };
     })
   };
@@ -4333,7 +4359,8 @@ var server = http.createServer(async function (req, res) {
           return {
             id: id,
             cookie: cookie,
-            maxProducts: validMaxProducts(e.maxProducts, existing ? existing.maxProducts : '150')
+            maxProducts: validMaxProducts(e.maxProducts, existing ? existing.maxProducts : '150'),
+            schedule: e.schedule !== undefined ? sanitizeSchedule(e.schedule) : (existing ? existing.schedule : null)
           };
         });
         if (!list.length) list = [{ id: genThreadId(), cookie: '', maxProducts: '150' }];
@@ -4759,6 +4786,19 @@ var server = http.createServer(async function (req, res) {
       return sendJson(res, 200, { ok: true });
     }
 
+    // ⏰ HẸN GIỜ CHẠY TỰ ĐỘNG: lưu lịch của 1 Luồng (giờ + ngày + thông số
+    // vòng lặp chụp tại thời điểm bật). Server tự kiểm tra mỗi 20 giây.
+    if (req.method === 'POST' && p === '/api/schedule') {
+      var scb = await readBody(req);
+      var sct = findThread(scb.threadId);
+      if (!sct) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để hẹn giờ.' });
+      var prevSched = sct.schedule || {};
+      sct.schedule = sanitizeSchedule(Object.assign({}, scb.schedule || {}, { lastRunDate: prevSched.lastRunDate || '' }));
+      var cfgSched = localConfig.threads.filter(function (x) { return x.id === sct.id; })[0];
+      if (cfgSched) { cfgSched.schedule = sct.schedule; saveConfig(); }
+      return sendJson(res, 200, { ok: true, schedule: sct.schedule });
+    }
+
     if (req.method === 'POST' && p === '/api/auto-loop/stop') {
       var asb = await readBody(req);
       var ast = findThread(asb.threadId);
@@ -4947,6 +4987,54 @@ function onServerListening() {
       console.log('- Muse2API: ' + (r.message || r.error || ''));
     }
   }, function (e) { console.error('Lỗi tự khởi động Muse2API:', (e && e.message) || e); });
+  setInterval(function () {
+    var now = new Date();
+    var today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    var hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    var dow = now.getDay(); // 0 CN .. 6 T7
+    threadOrder.forEach(function (id) {
+      var t = threads[id];
+      var sc = t.schedule;
+      if (!sc || !sc.enabled || sc.lastRunDate === today) return;
+      if (sc.days === 'weekdays' && (dow === 0 || dow === 6)) return;
+      if (sc.days === 'mon-sat' && dow === 0) return;
+      if (hhmm < sc.time) return; // chưa tới giờ; mở muộn trong ngày vẫn chạy bù 1 lần
+      if (t.running || autoLoopRunning(t)) return; // đang chạy việc khác — lát nữa kiểm tra lại
+      sc.lastRunDate = today;
+      var cfgTh2 = localConfig.threads.filter(function (x) { return x.id === t.id; })[0];
+      if (cfgTh2) { cfgTh2.schedule = sc; saveConfig(); }
+      if (!String(localConfig.apiKey || '').trim() || !threadCookies(t).length) {
+        addLog(t, '⏰ Tới giờ hẹn ' + sc.time + ' nhưng chưa có API key/cookie — bỏ qua lượt hẹn hôm nay.');
+        saveThreadState(t);
+        return;
+      }
+      if (!t.state.input) {
+        var nowSc = new Date().toISOString();
+        t.state = emptyState();
+        t.state.createdAt = nowSc;
+        t.state.startedAt = nowSc;
+        t.state.input = { keywords: [], minSold: 0, minCommission: 0, productType: 'Cả hai', checkLimit: 0, checkConcurrency: CHECK_CONCURRENCY_DEFAULT, crawlConcurrency: CRAWL_CONCURRENCY_DEFAULT, maxProducts: t.maxProducts };
+      }
+      t.state.input.minSold = sc.minSold;
+      t.state.input.minCommission = sc.minCommission;
+      t.state.input.productType = sc.productType;
+      t.state.input.crawlConcurrency = sc.crawlConcurrency;
+      t.state.input.checkConcurrency = sc.checkConcurrency;
+      t.maxProducts = sc.maxProducts;
+      t.state.input.maxProducts = sc.maxProducts;
+      var prevLoopSc = t.state.autoLoop;
+      t.state.autoLoop = {
+        target: sc.target, round: 0, maxRounds: 10, status: 'running',
+        keywords: (prevLoopSc && Array.isArray(prevLoopSc.keywords)) ? prevLoopSc.keywords : [],
+        firstKeywords: [], topic: sc.topic || '',
+        startedAt: new Date().toISOString(), finishedAt: null, lastError: ''
+      };
+      t.autoStopRequested = false;
+      addLog(t, '⏰ Tới giờ hẹn ' + sc.time + ' — tự bắt đầu vòng lặp đủ ' + sc.target + ' link final.');
+      saveThreadState(t);
+      runAutoLoop(t);
+    });
+  }, 20000);
   threadOrder.forEach(function (id) {
     var t = threads[id];
     if (t.state.input && !t.state.finished) {
