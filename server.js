@@ -4786,19 +4786,6 @@ var server = http.createServer(async function (req, res) {
       return sendJson(res, 200, { ok: true });
     }
 
-    // ⏰ HẸN GIỜ CHẠY TỰ ĐỘNG: lưu lịch của 1 Luồng (giờ + ngày + thông số
-    // vòng lặp chụp tại thời điểm bật). Server tự kiểm tra mỗi 20 giây.
-    if (req.method === 'POST' && p === '/api/schedule') {
-      var scb = await readBody(req);
-      var sct = findThread(scb.threadId);
-      if (!sct) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để hẹn giờ.' });
-      var prevSched = sct.schedule || {};
-      sct.schedule = sanitizeSchedule(Object.assign({}, scb.schedule || {}, { lastRunDate: prevSched.lastRunDate || '' }));
-      var cfgSched = localConfig.threads.filter(function (x) { return x.id === sct.id; })[0];
-      if (cfgSched) { cfgSched.schedule = sct.schedule; saveConfig(); }
-      return sendJson(res, 200, { ok: true, schedule: sct.schedule });
-    }
-
     if (req.method === 'POST' && p === '/api/auto-loop/stop') {
       var asb = await readBody(req);
       var ast = findThread(asb.threadId);
@@ -4987,54 +4974,6 @@ function onServerListening() {
       console.log('- Muse2API: ' + (r.message || r.error || ''));
     }
   }, function (e) { console.error('Lỗi tự khởi động Muse2API:', (e && e.message) || e); });
-  setInterval(function () {
-    var now = new Date();
-    var today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-    var hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-    var dow = now.getDay(); // 0 CN .. 6 T7
-    threadOrder.forEach(function (id) {
-      var t = threads[id];
-      var sc = t.schedule;
-      if (!sc || !sc.enabled || sc.lastRunDate === today) return;
-      if (sc.days === 'weekdays' && (dow === 0 || dow === 6)) return;
-      if (sc.days === 'mon-sat' && dow === 0) return;
-      if (hhmm < sc.time) return; // chưa tới giờ; mở muộn trong ngày vẫn chạy bù 1 lần
-      if (t.running || autoLoopRunning(t)) return; // đang chạy việc khác — lát nữa kiểm tra lại
-      sc.lastRunDate = today;
-      var cfgTh2 = localConfig.threads.filter(function (x) { return x.id === t.id; })[0];
-      if (cfgTh2) { cfgTh2.schedule = sc; saveConfig(); }
-      if (!String(localConfig.apiKey || '').trim() || !threadCookies(t).length) {
-        addLog(t, '⏰ Tới giờ hẹn ' + sc.time + ' nhưng chưa có API key/cookie — bỏ qua lượt hẹn hôm nay.');
-        saveThreadState(t);
-        return;
-      }
-      if (!t.state.input) {
-        var nowSc = new Date().toISOString();
-        t.state = emptyState();
-        t.state.createdAt = nowSc;
-        t.state.startedAt = nowSc;
-        t.state.input = { keywords: [], minSold: 0, minCommission: 0, productType: 'Cả hai', checkLimit: 0, checkConcurrency: CHECK_CONCURRENCY_DEFAULT, crawlConcurrency: CRAWL_CONCURRENCY_DEFAULT, maxProducts: t.maxProducts };
-      }
-      t.state.input.minSold = sc.minSold;
-      t.state.input.minCommission = sc.minCommission;
-      t.state.input.productType = sc.productType;
-      t.state.input.crawlConcurrency = sc.crawlConcurrency;
-      t.state.input.checkConcurrency = sc.checkConcurrency;
-      t.maxProducts = sc.maxProducts;
-      t.state.input.maxProducts = sc.maxProducts;
-      var prevLoopSc = t.state.autoLoop;
-      t.state.autoLoop = {
-        target: sc.target, round: 0, maxRounds: 10, status: 'running',
-        keywords: (prevLoopSc && Array.isArray(prevLoopSc.keywords)) ? prevLoopSc.keywords : [],
-        firstKeywords: [], topic: sc.topic || '',
-        startedAt: new Date().toISOString(), finishedAt: null, lastError: ''
-      };
-      t.autoStopRequested = false;
-      addLog(t, '⏰ Tới giờ hẹn ' + sc.time + ' — tự bắt đầu vòng lặp đủ ' + sc.target + ' link final.');
-      saveThreadState(t);
-      runAutoLoop(t);
-    });
-  }, 20000);
   threadOrder.forEach(function (id) {
     var t = threads[id];
     if (t.state.input && !t.state.finished) {
