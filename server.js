@@ -32,8 +32,8 @@ var STATE_DIR = path.join(ROOT, 'state');
 var IMAGE_API = process.env.IMAGE_API_URL || 'https://apicheckvideoshopee.videoshopee.com/api/shopee/batch-analyze-images';
 var CHECK_CONCURRENCY_DEFAULT = 50; // số luồng check ảnh mặc định — chọn được 1..50 trong từng cụm (mặc định 50 từ bản -19)
 var CHECK_CONCURRENCY_MAX = 50;
-var CRAWL_CONCURRENCY_DEFAULT = 10; // từ khóa cào song song mặc định — chọn được 1..20 (mặc định 10 từ bản -19)
-var CRAWL_CONCURRENCY_MAX = 20;
+var CRAWL_CONCURRENCY_DEFAULT = 1; // từ khóa cào song song mặc định — chọn được 1..20 (mặc định 10 từ bản -19)
+var CRAWL_CONCURRENCY_MAX = 5;
 var CHECK_TIMEOUT_MS = 60000;
 var CHECK_ATTEMPTS = 2;
 var MAX_CONSECUTIVE_NET_FAIL = 5; // lỗi mạng liên tiếp nhiều lần -> coi là lỗi công đoạn, dừng để chạy tiếp sau
@@ -157,7 +157,7 @@ var updateRuntime = { applying: false, lastCheckAt: null, lastCheck: null };
 // Tối đa = max. Trang 10 (3000) là mức MỚI — gói đối tác cho phép tối đa
 // 5000 SP/từ khóa; nếu API từ chối, lỗi đi qua cơ chế phân loại lỗi sẵn có.
 var MAX_PRODUCTS_CHOICES = ['150', '600', '1200', '3000', 'max'];
-var MAX_PRODUCTS_LEVELS = [150, 600, 1200];
+var MAX_PRODUCTS_LEVELS = [150, 600, 1200, 3000, 5000];
 
 function sanitizeId(id) {
   id = String(id || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -173,13 +173,13 @@ function genThreadId() {
 // khi validate giá trị client gửi lên.
 function normalizeMaxProducts(v) {
   var s = String(v == null ? '' : v).trim();
-  if (s === 'max') return '1200'; // Tối đa đã bỏ — hạ về Trang 5
+  if (s === 'max') return '5000'; // Tối đa cũ = Trang 20
   var n = Number(s);
   if (!s || !isFinite(n) || n <= 0) return null;
   for (var i = 0; i < MAX_PRODUCTS_LEVELS.length; i++) {
     if (n <= MAX_PRODUCTS_LEVELS[i]) return String(MAX_PRODUCTS_LEVELS[i]);
   }
-  return '1200';
+  return '5000';
 }
 function validMaxProducts(v, fallback) {
   return normalizeMaxProducts(v) || normalizeMaxProducts(fallback) || '150';
