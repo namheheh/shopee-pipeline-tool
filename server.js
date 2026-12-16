@@ -855,6 +855,12 @@ async function stageCrawlApi(t) {
         : '. Các từ khóa trước đã cào xong và đã lưu đĩa; bấm "Chạy tiếp" để cào tiếp từ từ khóa này.)');
     var r;
     try {
+      var freshCookies = threadCookies(t);
+      if (freshCookies.length && freshCookies.join('\n') !== cookies.join('\n')) {
+        cookies = freshCookies;
+        addLog(t, '🍪 Cookie của ' + threadLabel(t) + ' vừa được thay (' + cookies.length + ' cookie) — các từ khóa tiếp theo dùng cookie mới ngay.');
+        saveThreadState(t);
+      }
       r = await callSearchProducts(apiKey, {
         country: 'sg',
         keywords: [kw],
