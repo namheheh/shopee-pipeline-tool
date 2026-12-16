@@ -157,7 +157,7 @@ var updateRuntime = { applying: false, lastCheckAt: null, lastCheck: null };
 // Tối đa = max. Trang 10 (3000) là mức MỚI — gói đối tác cho phép tối đa
 // 5000 SP/từ khóa; nếu API từ chối, lỗi đi qua cơ chế phân loại lỗi sẵn có.
 var MAX_PRODUCTS_CHOICES = ['150', '600', '1200', '3000', 'max'];
-var MAX_PRODUCTS_LEVELS = [150, 600, 1200, 3000];
+var MAX_PRODUCTS_LEVELS = [150, 600, 1200];
 
 function sanitizeId(id) {
   id = String(id || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -173,13 +173,13 @@ function genThreadId() {
 // khi validate giá trị client gửi lên.
 function normalizeMaxProducts(v) {
   var s = String(v == null ? '' : v).trim();
-  if (s === 'max') return 'max';
+  if (s === 'max') return '1200'; // Tối đa đã bỏ — hạ về Trang 5
   var n = Number(s);
   if (!s || !isFinite(n) || n <= 0) return null;
   for (var i = 0; i < MAX_PRODUCTS_LEVELS.length; i++) {
     if (n <= MAX_PRODUCTS_LEVELS[i]) return String(MAX_PRODUCTS_LEVELS[i]);
   }
-  return '3000';
+  return '1200';
 }
 function validMaxProducts(v, fallback) {
   return normalizeMaxProducts(v) || normalizeMaxProducts(fallback) || '150';
@@ -210,7 +210,7 @@ function loadConfig() {
       cfg.muse2apiChatAccountId = sanitizeAccountId(c.muse2apiChatAccountId);
       cfg.muse2apiKeywordAccountId = sanitizeAccountId(c.muse2apiKeywordAccountId);
       cfg.autoCheckUpdate = c.autoCheckUpdate !== false; // mặc định BẬT tự kiểm tra cập nhật khi mở web
-      var defMp = validMaxProducts(c.maxProducts, 'max'); // mặc định Tối đa
+      var defMp = validMaxProducts(c.maxProducts, '1200'); // mặc định Trang 5
       if (Array.isArray(c.threads) && c.threads.length) {
         cfg.threads = c.threads.map(function (th, i) {
           th = th || {};
