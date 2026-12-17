@@ -734,7 +734,8 @@ var CLUSTER_HTML =
   '<div class="err-box f-err"></div>' +
   '<div class="stages">' +
     '<div class="stage st-wait" data-stage="crawl"><div class="t">① Cào<span class="badge b-wait">Chờ</span></div><div class="d">Chưa chạy.</div>' +
-      '<div class="stage-actions"><button class="btn-reset btn-small f-rerun-crawl" type="button" title="Cào lại từ đầu bằng từ khóa/cookie/số trang cào hiện tại trong ô nhập">↻ Cào lại</button>' +
+      '<div class="stage-actions"><button class="btn-reset btn-small f-rerun-crawl" type="button" title="Chỉ cào những từ khóa CHƯA cào (kể cả từ mới thêm trong ô nhập) — từ đã cào xong giữ nguyên kết quả, không cào lại từ đầu">↻ Cào phần còn thiếu</button>' +
+        '<button class="btn-run btn-small f-filter-partial" type="button" style="display:none" title="Bỏ qua phần cào còn thiếu/lỗi, dùng luôn sản phẩm đã lấy được để lọc 3 tầng rồi check ảnh tới file cuối">▶ Lọc luôn</button>' +
       '<button class="btn-stop btn-small f-stop-crawl" type="button" style="display:none">⏹ Dừng</button></div></div>' +
     '<div class="stage st-wait" data-stage="filter"><div class="t">② Lọc 3 tầng<span class="badge b-wait">Chờ</span></div><div class="d">Đã bán → Hoa hồng → Loại sản phẩm (AND).</div>' +
       '<div class="stage-actions"><button class="btn-reset btn-small f-rerun-filter" type="button" title="Lọc lại từ dữ liệu cào đã lưu bằng ngưỡng hiện tại — không gọi API cào">↻ Lọc lại</button>' +
@@ -876,6 +877,7 @@ function buildCluster(meta) {
       stop: q('.f-stop'),
       reset: q('.f-reset'),
       rerunCrawl: q('.f-rerun-crawl'),
+      filterPartial: q('.f-filter-partial'),
       rerunFilter: q('.f-rerun-filter'),
       rerunCheck: q('.f-rerun-check'),
       stopCrawl: q('.f-stop-crawl'),
@@ -1014,8 +1016,9 @@ function buildCluster(meta) {
       refresh();
     }).catch(function (e) { alert((e && e.message) || 'Không chạy lại được'); });
   }
-  c.els.rerunCrawl.onclick = function () { rerunStage('crawl'); };
+  c.els.rerunCrawl.onclick = function () { rerunStage('crawl-remaining'); };
   c.els.rerunFilter.onclick = function () { rerunStage('filter'); };
+  if (c.els.filterPartial) c.els.filterPartial.onclick = function () { rerunStage('filter-check'); };
   c.els.rerunCheck.onclick = function () { rerunStage('check'); };
   // Nút ⏹ Dừng nhỏ ngay trong thẻ của bước đang chạy — cùng hành động
   // dừng toàn phiên như nút Dừng chính.
@@ -1544,7 +1547,13 @@ function renderThread(c, ps) {
   // Nút chạy lại từng bước: khóa hết khi luồng đang chạy (kể cả đang chạy
   // lại 1 bước khác); Lọc lại cần đã có dữ liệu cào, Check tiếp cần đã lọc.
   c.els.rerunCrawl.disabled = !!ps.running || loopRunning || !c.tid;
-  c.els.rerunFilter.disabled = !!ps.running || loopRunning || !c.tid || !(ps.crawl && ps.crawl.done);
+  var hasCrawled = !!(ps.crawl && ps.crawl.total > 0);
+  c.els.rerunFilter.disabled = !!ps.running || loopRunning || !c.tid || !hasCrawled;
+  if (c.els.filterPartial) {
+    c.els.filterPartial.style.display = (hasCrawled && !(ps.crawl && ps.crawl.done)) ? '' : 'none';
+    c.els.filterPartial.disabled = !!ps.running || loopRunning || !c.tid;
+    if (hasCrawled) c.els.filterPartial.textContent = '▶ Lọc luôn (' + ps.crawl.total + ' SP)';
+  }
   c.els.rerunCheck.disabled = !!ps.running || loopRunning || !c.tid || !(ps.filter && ps.filter.done);
   // Nút ⏹ Dừng trong thẻ: chỉ hiện ở thẻ của bước ĐANG chạy
   c.els.stopCrawl.style.display = (ps.running && ps.runningStage === 'crawl') ? '' : 'none';

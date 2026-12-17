@@ -626,6 +626,15 @@ function classifyPartnerError(t, o) {
         '). ' + label + ' đã dừng ở khâu cào. Đợi qua ngày mới hoặc nâng gói rồi bấm "Chạy tiếp".'
     };
   }
+  // 2a) Giới hạn luồng đồng thời của API key (HTTP 429)
+  if (status === 429) {
+    return {
+      type: 'quota',
+      message: 'API key đang vượt giới hạn luồng chạy đồng thời của đối tác (HTTP 429' +
+        (apiMsg ? ': ' + shortMsg(apiMsg, 140) : '') + '). Giới hạn tính theo KEY dùng chung — Luồng khác/tool khác/máy khác dùng cùng key cũng tính vào, không riêng ' + label +
+        '. ' + label + ' đã dừng ở khâu cào, tiến độ đã lưu — chờ ít phút hoặc giảm song song rồi bấm "Chạy tiếp".'
+    };
+  }
   // 2b) Shopee gate 418: cổng chống bot chặn tìm kiếm trên phiên/IP này.
   // Không phải cookie hết hạn — chờ gate nhả, đăng nhập lại lấy cookie
   // mới, giảm song song/độ sâu, hoặc gắn proxy đổi IP.
@@ -690,7 +699,35 @@ function abortThreadRequests(t) {
   t.abortCtrls.forEach(function (c) { try { c.abort(); } catch (e) {} });
 }
 
+var partnerActive = 0;
+var partnerWaiters = [];
+function partnerAcquire(t) {
+  return new Promise(function (resolve) {
+    function tryGo() {
+      if (t && t.stopRequested) { resolve(false); return; }
+      if (partnerActive < 4) { partnerActive++; resolve(true); return; }
+      partnerWaiters.push(tryGo);
+    }
+    tryGo();
+  });
+}
+function partnerRelease() {
+  partnerActive = Math.max(0, partnerActive - 1);
+  var next = partnerWaiters.shift();
+  if (next) next();
+}
+
 async function callSearchProducts(apiKey, payload, timeoutMs, t) {
+  var acquired = await partnerAcquire(t);
+  if (!acquired) { var e0 = new Error('stopped'); e0.name = 'AbortError'; throw e0; }
+  try {
+    return await callSearchProductsOnce(apiKey, payload, timeoutMs, t);
+  } finally {
+    partnerRelease();
+  }
+}
+
+async function callSearchProductsOnce(apiKey, payload, timeoutMs, t) {
   var ctrl = new AbortController();
   if (t && t.abortCtrls) t.abortCtrls.add(ctrl);
   var timer = setTimeout(function () { ctrl.abort(); }, timeoutMs || PARTNER_TIMEOUT_MS);
@@ -861,15 +898,22 @@ async function stageCrawlApi(t) {
         addLog(t, '🍪 Cookie của ' + threadLabel(t) + ' vừa được thay (' + cookies.length + ' cookie) — các từ khóa tiếp theo dùng cookie mới ngay.');
         saveThreadState(t);
       }
-      r = await callSearchProducts(apiKey, {
-        country: 'sg',
-        keywords: [kw],
-        cookies: cookies,
-        maxProducts: maxProducts,
-        sortBy: 'sales',
-        checkCommission: true,
-        onlyWithCommission: false
-      }, PARTNER_TIMEOUT_MS, t);
+      for (var attempt429 = 0; ; attempt429++) {
+        r = await callSearchProducts(apiKey, {
+          country: 'sg',
+          keywords: [kw],
+          cookies: cookies,
+          maxProducts: maxProducts,
+          sortBy: 'sales',
+          checkCommission: true,
+          onlyWithCommission: false
+        }, PARTNER_TIMEOUT_MS, t);
+        if (r.httpStatus !== 429 || attempt429 >= 8 || t.stopRequested) break;
+        addLog(t, '⏳ API đối tác báo quá giới hạn luồng đồng thời (HTTP 429) ở từ khóa "' + kw + '" — chờ 8 giây rồi thử lại (lần ' + (attempt429 + 1) + '/8), không dừng Luồng.');
+        saveThreadState(t);
+        await new Promise(function (res2) { setTimeout(res2, 8000); });
+        if (t.stopRequested) throw { stopped: true };
+      }
     } catch (e) {
       if (t.stopRequested) throw { stopped: true };
       var netMsg = (e && e.name === 'AbortError')
@@ -1364,12 +1408,18 @@ async function runSingleStage(t, stageName) {
       if (t.stopRequested) throw { stopped: true };
       state.runningStage = null;
       state.stage = 'stopped';
-      addLog(t, 'Cào lại xong: ' + state.crawl.products.length + ' SP (sau gộp + khử trùng). Các bước sau chưa chạy lại — bấm "↻ Lọc lại" trong thẻ Lọc hoặc "Chạy tiếp" để đi tiếp.');
+      addLog(t, 'Cào xong phần còn thiếu: tổng ' + state.crawl.products.length + ' SP (sau gộp + khử trùng). Bấm "▶ Lọc 3 tầng phần đã cào"/"↻ Lọc lại" hoặc "Chạy tiếp" để lọc + check ảnh.');
       saveThreadState(t);
-    } else if (stageName === 'filter') {
+    } else if (stageName === 'filter' || stageName === 'filter-check') {
       state.runningStage = 'filter'; saveThreadState(t);
       stageFilter(t);
       state.runningStage = null;
+      if (stageName === 'filter-check' && !syncCheckCompletion(t)) {
+        state.runningStage = 'check'; saveThreadState(t);
+        await stageCheck(t);
+        if (t.stopRequested && !state.check.done) throw { stopped: true };
+        finishSession(t);
+      } else
       if (syncCheckCompletion(t)) {
         addLog(t, 'Lọc lại xong: ' + state.filter.products.length + ' SP qua lọc — mọi link trong tập mới đều đã có kết quả check ảnh từ trước nên không cần check lại.');
         finishSession(t);
@@ -4649,12 +4699,51 @@ var server = http.createServer(async function (req, res) {
       if (!ut) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để chạy lại.' });
       if (ut.running || autoLoopRunning(ut)) return sendJson(res, 400, { ok: false, error: threadLabel(ut) + ' đang chạy (hoặc đang chạy vòng lặp ⚡ Tự động) — hãy bấm Dừng hoặc đợi chạy xong rồi mới chạy lại từng bước.' });
       var stageName = String(ub2.stage || '');
-      if (stageName !== 'crawl' && stageName !== 'filter' && stageName !== 'check') {
+      if (stageName !== 'crawl' && stageName !== 'crawl-remaining' && stageName !== 'filter' && stageName !== 'filter-check' && stageName !== 'check') {
         return sendJson(res, 400, { ok: false, error: 'Bước chạy lại không hợp lệ (chỉ nhận crawl | filter | check).' });
       }
       var ust = ut.state;
       var concIn = Number(ub2.checkConcurrency);
       var crawlConcIn = Number(ub2.crawlConcurrency);
+      if (stageName === 'crawl-remaining') {
+        var rkws = [];
+        if (Array.isArray(ub2.keywords)) rkws = ub2.keywords;
+        else if (typeof ub2.keywords === 'string') rkws = ub2.keywords.split(/\r?\n/);
+        rkws = rkws.map(function (k) { return String(k).trim(); }).filter(Boolean);
+        if (!ust.input) {
+          ust.input = { keywords: [], minSold: 0, minCommission: 0, productType: 'Cả hai', checkLimit: 0, checkConcurrency: CHECK_CONCURRENCY_DEFAULT, crawlConcurrency: CRAWL_CONCURRENCY_DEFAULT, maxProducts: ut.maxProducts };
+        }
+        // Gộp từ khóa trong ô nhập vào phiên (giữ thứ tự, bỏ trùng) —
+        // từ đã cào xong giữ nguyên kết quả, chỉ cào phần chưa xong.
+        var merged = (ust.input.keywords || []).slice();
+        rkws.forEach(function (k) { if (merged.indexOf(k) === -1) merged.push(k); });
+        if (!merged.length) return sendJson(res, 400, { ok: false, error: 'Chưa nhập từ khóa nào cho ' + threadLabel(ut) + ' để cào.' });
+        var remaining = merged.filter(function (k) { return !(ust.crawl.perKeyword[k] && ust.crawl.perKeyword[k].done); });
+        if (!remaining.length) return sendJson(res, 400, { ok: false, error: threadLabel(ut) + ' đã cào xong tất cả ' + merged.length + ' từ khóa — không còn từ nào chưa cào. Muốn cào lại từ đầu thì bấm Làm mới (xóa phiên) rồi Chạy.' });
+        var blockedRem = blockedKeywords(remaining);
+        if (blockedRem.used.length || blockedRem.banned.length) {
+          return sendJson(res, 400, {
+            ok: false, blocked: blockedRem,
+            error: 'Không thể cào phần còn thiếu: có từ khóa chưa cào đã dùng trong 30 ngày hoặc thuộc danh sách cấm cào.'
+          });
+        }
+        ust.input.keywords = merged;
+        ust.input.maxProducts = ut.maxProducts;
+        if (ub2.crawlConcurrency !== undefined && isFinite(crawlConcIn)) ust.input.crawlConcurrency = clampCrawlConcurrency(crawlConcIn, CRAWL_CONCURRENCY_DEFAULT);
+        if (ub2.minSold !== undefined) ust.input.minSold = Math.max(0, Number(ub2.minSold) || 0);
+        if (ub2.minCommission !== undefined) ust.input.minCommission = Math.max(0, Number(ub2.minCommission) || 0);
+        if (ub2.productType !== undefined && ['Nội địa', 'Ngoài nước (CB)', 'Cả hai'].indexOf(ub2.productType) !== -1) ust.input.productType = ub2.productType;
+        if (ub2.checkConcurrency !== undefined && isFinite(concIn)) ust.input.checkConcurrency = clampCheckConcurrency(concIn, CHECK_CONCURRENCY_DEFAULT);
+        ust.crawl.done = false;
+        ust.finished = false;
+        ust.finishedAt = null;
+        if (!ust.createdAt) ust.createdAt = new Date().toISOString();
+        if (!ust.startedAt) ust.startedAt = ust.createdAt;
+        addLog(ut, '↻ Cào phần còn thiếu: ' + remaining.length + '/' + merged.length + ' từ khóa chưa cào — ' + (merged.length - remaining.length) + ' từ đã xong giữ nguyên kết quả, không cào lại.');
+        saveThreadState(ut);
+        runSingleStage(ut, 'crawl');
+        return sendJson(res, 200, { ok: true });
+      }
       if (stageName === 'crawl') {
         var kws = [];
         if (Array.isArray(ub2.keywords)) kws = ub2.keywords;
@@ -4692,18 +4781,22 @@ var server = http.createServer(async function (req, res) {
         runSingleStage(ut, 'crawl');
         return sendJson(res, 200, { ok: true });
       }
-      if (stageName === 'filter') {
-        if (!ust.input || !ust.crawl.done) {
-          return sendJson(res, 400, { ok: false, error: threadLabel(ut) + ' chưa có dữ liệu cào để lọc lại — hãy chạy cào trước.' });
+      if (stageName === 'filter' || stageName === 'filter-check') {
+        if (!ust.input || !(ust.crawl.products && ust.crawl.products.length)) {
+          return sendJson(res, 400, { ok: false, error: threadLabel(ut) + ' chưa có dữ liệu cào để lọc — hãy chạy cào trước.' });
         }
         if (ub2.minSold !== undefined) ust.input.minSold = Math.max(0, Number(ub2.minSold) || 0);
         if (ub2.minCommission !== undefined) ust.input.minCommission = Math.max(0, Number(ub2.minCommission) || 0);
         if (ub2.productType !== undefined && ['Nội địa', 'Ngoài nước (CB)', 'Cả hai'].indexOf(ub2.productType) !== -1) ust.input.productType = ub2.productType;
         ust.finished = false;
         ust.finishedAt = null;
-        addLog(ut, '↻ Lọc lại từ dữ liệu cào đã lưu (KHÔNG gọi API cào) — ngưỡng hiện tại: đã bán ≥ ' + ust.input.minSold + ', hoa hồng ≥ ' + ust.input.minCommission + ' SGD, loại SP: ' + ust.input.productType + '.');
+        addLog(ut, (stageName === 'filter-check'
+          ? '▶ Dùng luôn ' + ust.crawl.products.length + ' SP đã cào được để lọc 3 tầng + check ảnh (bỏ qua phần cào còn thiếu'
+          : '↻ Lọc lại từ dữ liệu cào đã lưu (KHÔNG gọi API cào') +
+          ') — ngưỡng hiện tại: đã bán ≥ ' + ust.input.minSold + ', hoa hồng ≥ ' + ust.input.minCommission + ' SGD, loại SP: ' + ust.input.productType + '.');
+        if (ub2.checkConcurrency !== undefined && isFinite(concIn)) ust.input.checkConcurrency = clampCheckConcurrency(concIn, CHECK_CONCURRENCY_DEFAULT);
         saveThreadState(ut);
-        runSingleStage(ut, 'filter');
+        runSingleStage(ut, stageName);
         return sendJson(res, 200, { ok: true });
       }
       // stageName === 'check'
