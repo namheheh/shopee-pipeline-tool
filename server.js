@@ -1323,63 +1323,6 @@ async function stageCheck(t) {
 }
 
 
-// ------------------------- CAPTION SAU CHECK ẢNH -------------------------
-// Form caption chốt: lấy tiêu đề sản phẩm, bỏ hashtag cũ + câu hook,
-// gắn đúng 4 hashtag #ShopeeSG #AI #<Category> #Shopping, tiêu đề +
-// hashtag không quá 150 ký tự, category phân loại theo tiêu đề (Muse).
-// Caption thay cột title trong file cuối; lỗi Muse thì giữ title gốc,
-// không làm hỏng phiên.
-async function stageCaption(t) {
-  var state = t.state;
-  var todo = state.filter.products.filter(function (p) {
-    var c = state.check.results[p.url];
-    return c && c.ghi_chu === 'Đạt' && !c.caption;
-  });
-  if (!todo.length || t.stopRequested) return;
-  addLog(t, '✍️ Tạo caption cho ' + todo.length + ' sản phẩm đạt (Muse phân loại category theo tiêu đề)…');
-  saveThreadState(t);
-  var BATCH = 40;
-  for (var i = 0; i < todo.length; i += BATCH) {
-    if (t.stopRequested) return;
-    var batch = todo.slice(i, i + BATCH);
-    var lines = batch.map(function (p, j) {
-      var c = state.check.results[p.url];
-      return (j + 1) + '. ' + String(c.title || p.name || '').replace(/\s+/g, ' ').trim();
-    });
-    var prompt = 'For each Shopee Singapore product title below: (1) clean the title — remove old hashtags and any hook/marketing sentence, keep only the product name itself; ' +
-      '(2) classify it into ONE category (1-2 English words, PascalCase, no spaces, no # sign, e.g. HomeLiving, Beauty, Electronics, Fashion, BabyKids, Kitchen, Sports, Pets, Toys, Health). ' +
-      'Reply with ONLY numbered lines in this exact format: "N. Category | Cleaned title". No explanation, no extra text.\n\n' + lines.join('\n');
-    var cats = {};
-    var cleanTitles = {};
-    try {
-      var text = await callMuse2apiChat(prompt, localConfig.muse2apiKeywordAccountId);
-      String(text).split(/\r?\n/).forEach(function (ln) {
-        var m = /^\s*(\d+)\s*[.)\-]\s*#?([A-Za-z][A-Za-z0-9]*)\s*\|\s*(.+)$/.exec(ln);
-        if (m) { cats[Number(m[1])] = m[2]; cleanTitles[Number(m[1])] = m[3].trim(); }
-      });
-    } catch (e) {
-      addLog(t, '⚠ Không tạo được caption bằng Muse (' + ((e && e.message) || e) + ') — file cuối giữ title gốc cho phần còn lại.');
-      saveThreadState(t);
-      return;
-    }
-    batch.forEach(function (p, j) {
-      var c = state.check.results[p.url];
-      var cat = cats[j + 1] || 'ShoppingFinds';
-      var tags = '#ShopeeSG #AI #' + cat + ' #Shopping';
-      var title = String(cleanTitles[j + 1] || c.title || p.name || '')
-        .replace(/#\S+/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-      var maxTitle = 150 - tags.length - 1;
-      if (title.length > maxTitle) title = title.slice(0, maxTitle).replace(/\s+\S*$/, '').trim();
-      c.caption = (title ? title + ' ' : '') + tags;
-    });
-    saveThreadState(t);
-    addLog(t, '✍️ Caption: đã xong ' + Math.min(i + BATCH, todo.length) + '/' + todo.length + ' sản phẩm.');
-    saveThreadState(t);
-  }
-}
-
 // ------------------------- CHẠY LẠI TỪNG BƯỚC — HÀM PHỤ TRỢ -------------------------
 // Người dùng có thể sửa thông số ở phía trên rồi CHẠY LẠI RIÊNG 1 BƯỚC
 // (Cào lại / Lọc lại / Check tiếp) mà không chạy lại tất cả. Mọi đếm
@@ -1461,8 +1404,6 @@ async function runPipeline(t) {
       await stageCheck(t);
     }
     if (t.stopRequested && !state.check.done) throw { stopped: true };
-    await stageCaption(t);
-    if (t.stopRequested) throw { stopped: true };
     finishSession(t);
   } catch (e) {
     state.runningStage = null;
@@ -1521,11 +1462,11 @@ async function runSingleStage(t, stageName) {
         state.runningStage = 'check'; saveThreadState(t);
         await stageCheck(t);
         if (t.stopRequested && !state.check.done) throw { stopped: true };
-        await stageCaption(t);
         finishSession(t);
       } else
       if (syncCheckCompletion(t)) {
         addLog(t, 'Lọc lại xong: ' + state.filter.products.length + ' SP qua lọc — mọi link trong tập mới đều đã có kết quả check ảnh từ trước nên không cần check lại.');
+        if (t.stopRequested) throw { stopped: true };
         finishSession(t);
       } else {
         state.finished = false;
@@ -1539,7 +1480,6 @@ async function runSingleStage(t, stageName) {
       state.runningStage = 'check'; saveThreadState(t);
       await stageCheck(t);
       if (t.stopRequested && !state.check.done) throw { stopped: true };
-      await stageCaption(t);
       finishSession(t);
     }
   } catch (e) {
@@ -1849,7 +1789,7 @@ function finalRows(t) {
       commission_amount: (p.commission_amount === null || p.commission_amount === undefined) ? '' : p.commission_amount,
       image_count: c ? c.image_count : '',
       first_image: c ? c.first_image : '',
-      title: c ? c.title : '',
+      title: c ? (c.title || '') : '',
       description: c ? c.description : '',
       ghi_chu: (c ? c.ghi_chu : 'Chưa check ảnh') +
         (p._commNote ? ' [' + p._commNote + ']' : '') +
@@ -3255,6 +3195,12 @@ function muse2apiErrMessage(data, rawText) {
 async function muse2apiRaw(base, pathname, opts, timeoutMs, key) {
   var ctrl = new AbortController();
   var timer = setTimeout(function () { ctrl.abort(); }, timeoutMs);
+  var extSignal = opts && opts.signal;
+  var onExtAbort = function () { ctrl.abort(); };
+  if (extSignal) {
+    if (extSignal.aborted) ctrl.abort();
+    else extSignal.addEventListener('abort', onExtAbort, { once: true });
+  }
   try {
     var headers = {};
     if (opts && opts.body) headers['content-type'] = 'application/json';
@@ -3271,6 +3217,7 @@ async function muse2apiRaw(base, pathname, opts, timeoutMs, key) {
     return { status: res.status, data: data, rawText: rawText, message: muse2apiErrMessage(data, rawText) };
   } finally {
     clearTimeout(timer);
+    if (extSignal) extSignal.removeEventListener('abort', onExtAbort);
   }
 }
 
@@ -3398,7 +3345,7 @@ function refreshApiProbe() {
 // accountId (tuỳ chọn): tài khoản Muse2API được GHIM cho làn của job —
 // có thì gắn trường account_id vào body để Muse2API chạy đúng tài
 // khoản đó; rỗng thì KHÔNG gắn (Muse2API tự chọn như mặc định).
-async function callMuse2apiChat(prompt, accountId) {
+async function callMuse2apiChat(prompt, accountId, thread) {
   var base = normalizeMuse2apiBase(localConfig.muse2apiBase);
   var key = String(localConfig.muse2apiKey || '').trim();
   if (!key) {
@@ -3412,17 +3359,22 @@ async function callMuse2apiChat(prompt, accountId) {
   };
   if (accId) payload.account_id = accId;
   var r;
+  var abortCtrl = thread ? new AbortController() : null;
+  if (abortCtrl && thread.abortCtrls) thread.abortCtrls.add(abortCtrl);
   try {
     r = await muse2apiRaw(base, '/v1/chat/completions', {
       method: 'POST',
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal: abortCtrl ? abortCtrl.signal : undefined
     }, MUSE2API_TIMEOUT_MS, key);
   } catch (e) {
+    if (abortCtrl && thread.abortCtrls) thread.abortCtrls.delete(abortCtrl);
     if (e && e.name === 'AbortError') {
       throw apiError('Muse2API quá ' + Math.round(MUSE2API_TIMEOUT_MS / 1000) + ' giây không trả lời (timeout). Muse2API có thể đang bận hoặc tài khoản Muse bị chậm — thử gửi lại sau.', 'timeout');
     }
     throw apiError('Không gọi được Muse2API tại ' + base + ' (' + apiNetText(e) + '). Demo tự tải (lần đầu) và tự chạy Muse2API ngầm — kiểm tra trạng thái ở tab 🧰 Công cụ rồi gửi lại.', 'unreachable');
   }
+  if (abortCtrl && thread.abortCtrls) thread.abortCtrls.delete(abortCtrl);
   if (r.status === 401) {
     throw apiError('Muse2API từ chối API key (HTTP 401' + (r.message ? ': ' + r.message : '') + '). Nếu đang có Muse2API chạy bên ngoài với key khác, hãy tắt nó để demo tự quản; nếu bạn dùng key thủ công, kiểm tra lại key ở ⚙ Cài đặt nâng cao (tab 🧰 Công cụ) rồi gửi lại.', 'badkey');
   }
@@ -5142,7 +5094,7 @@ var server = http.createServer(async function (req, res) {
         var m = /\/product\/(\d+)\/(\d+)/.exec(pr.url || '');
         var shopId = m ? Number(m[1]) : '';
         var itemId = m ? Number(m[2]) : '';
-        eaoa.push([pr.url || '', itemId, shopId, c.caption || c.title || '', c.first_image || '', c.description || '']);
+        eaoa.push([pr.url || '', itemId, shopId, c.title || '', c.first_image || '', c.description || '']);
         nPass++;
       });
       if (!nPass) return sendJson(res, 400, { ok: false, error: threadLabel(xt2) + ' chưa có sản phẩm nào ĐẠT sau check ảnh để xuất file cuối.' });
