@@ -90,8 +90,9 @@
   .log-box .lt { color: #66738a; }
   /* Tóm tắt thẻ công đoạn: số liệu chính nổi bật, ghi chú chung nhỏ/mờ,
      chi tiết dài nằm trong mục "Xem chi tiết" thu gọn (mặc định đóng) */
-  .stage { min-height: 0; }
-  .stage-actions { margin-top: 9px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .stage { min-height: 0; display: flex; flex-direction: column; }
+  /* Nút hành động của 4 thẻ công đoạn luôn nằm cùng hàng dưới cùng */
+  .stage-actions { margin-top: auto; padding-top: 9px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   .stage .d .kv { font-size: 13.5px; color: #dbe2ec; line-height: 1.6; }
   .stage .d .kv b { color: #fff; }
   .note-line { font-size: 12px; color: #8b96a5; margin-top: 3px; line-height: 1.5; }
@@ -741,7 +742,7 @@ var CLUSTER_HTML =
       '<div class="stage-actions"><button class="btn-reset btn-small f-rerun-filter" type="button" title="Lọc lại từ dữ liệu cào đã lưu bằng ngưỡng hiện tại — không gọi API cào">↻ Lọc lại</button>' +
       '<button class="btn-stop btn-small f-stop-filter" type="button" style="display:none">⏹ Dừng</button></div></div>' +
     '<div class="stage st-wait" data-stage="check"><div class="t">③ Check ảnh<span class="badge b-wait">Chờ</span></div><div class="d">Đạt (mức C): có ≥ 1 ảnh và có mô tả sản phẩm.</div>' +
-      '<div class="stage-actions"><button class="btn-reset btn-small f-rerun-check" type="button" title="Chỉ check các link chưa có kết quả và thử lại link từng check lỗi">↻ Check tiếp / lại</button>' +
+      '<div class="stage-actions"><button class="btn-reset btn-small f-rerun-check" type="button" title="Chỉ check các link chưa có kết quả">↻ Check tiếp</button>' +
       '<button class="btn-stop btn-small f-stop-check" type="button" style="display:none">⏹ Dừng</button></div></div>' +
     '<div class="stage st-wait" data-stage="done"><div class="t">④ Hoàn tất<span class="badge b-wait">Chờ</span></div><div class="d">Nút tải file Excel cuối nằm ngay trong thẻ này.</div>' +
       '<div class="stage-actions"><button class="btn-export btn-small f-exp-final" type="button" disabled>⬇ Tải file Excel cuối (6 cột)</button></div></div>' +
@@ -1440,7 +1441,7 @@ function renderThread(c, ps) {
     if (ps.input && ps.input.crawlConcurrency) detK += ' Từ khóa cào song song: ' + clampCrawlConc(ps.input.crawlConcurrency) + '.';
     dCheck += detHtml(c, 'check', detK);
     if (ps.filter.done && ps.check.total > ps.check.checked && s.check !== 'running') {
-      dCheck += '<div class="note-line">Còn ' + (ps.check.total - ps.check.checked) + ' link chưa check — bấm "↻ Check tiếp / lại" trong thẻ này hoặc nút Chạy tiếp.</div>';
+      dCheck += '<div class="note-line">Còn ' + (ps.check.total - ps.check.checked) + ' link chưa check — bấm "↻ Check tiếp" trong thẻ này hoặc nút Chạy tiếp.</div>';
     }
   } else if (s.check === 'running') dCheck = 'Đang check ảnh…';
   setStage(c.root, 'check', s.check, dCheck);
@@ -1523,7 +1524,7 @@ function renderThread(c, ps) {
   var loopRunning = !!(ps.autoLoop && ps.autoLoop.status === 'running');
   c.autoLoopStatus = ps.autoLoop ? ps.autoLoop.status : null;
   c.els.run.disabled = !!ps.running || loopRunning;
-  c.els.resume.style.display = (!ps.running && !loopRunning && (ps.stage === 'error' || ps.stage === 'stopped')) ? '' : 'none';
+  c.els.resume.style.display = (!ps.running && !loopRunning && (ps.stage === 'error' || ps.stage === 'stopped' || (ps.stage === 'done' && ps.crawl && !ps.crawl.done))) ? '' : 'none';
   c.els.stop.style.display = ps.running ? '' : 'none';
   c.els.expFinal.disabled = !(ps.check && ps.check.pass > 0);
   // Tiến độ vòng lặp ⚡ Tự động + nút thành nút dừng khi đang chạy

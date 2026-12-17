@@ -1065,6 +1065,15 @@ async function stageCrawlApi(t) {
 
   // ---- Mọi từ khóa đã xong -> chốt khâu cào + nhật ký tổng kết như trước ----
   cr.done = true;
+  // Cào vừa bổ sung SP mới (vd: Lọc luôn phần đã cào -> Cào phần còn
+  // thiếu): tập đã lọc/check cũ không còn bao phủ toàn bộ SP nữa, nên
+  // hạ cờ done của lọc + check (GIỮ nguyên kết quả check theo URL) để
+  // Chạy tiếp lọc + check lại trên tổng mới, không chốt Hoàn tất với
+  // file cũ thiếu SP của các từ khóa cào bổ sung.
+  if (state.filter.done || state.check.done) {
+    state.filter.done = false;
+    state.check.done = false;
+  }
   cr.currentKeyword = null;
   cr.currentIndex = keywords.length;
   cr.note = parallelN > 1
@@ -1267,10 +1276,29 @@ async function stageCheck(t) {
   }
 
   var conc = checkConcurrency(t);
-  if (pending.length) addLog(t, 'Check ảnh: ' + pending.length + ' link chờ check, chạy ' + conc + ' luồng song song.');
-  var workers = [];
-  for (var i = 0; i < Math.min(conc, pending.length); i++) workers.push(worker());
-  await Promise.all(workers);
+  async function runPending(label) {
+    idx = 0;
+    if (pending.length) addLog(t, label + pending.length + ' link, chạy ' + conc + ' luồng song song.');
+    var workers = [];
+    for (var i = 0; i < Math.min(conc, pending.length); i++) workers.push(worker());
+    await Promise.all(workers);
+  }
+  await runPending('Check ảnh: ');
+  // Tự check lại link KHÔNG ĐẠT tối đa 5 vòng (API check ảnh đôi khi trả
+  // thiếu ảnh/mô tả nhất thời) — đạt rồi thì thôi, hết 5 vòng vẫn không
+  // đạt mới chốt không đạt.
+  for (var retryRound = 1; retryRound <= 5; retryRound++) {
+    if (stageErr || t.stopRequested) break;
+    var failed = urls.filter(function (u) {
+      var r = state.check.results[u];
+      return r && r.ghi_chu !== 'Đạt';
+    });
+    if (failed.length < 10) break; // dưới 10 link không đạt thì không check lại
+    failed.forEach(function (u) { delete state.check.results[u]; });
+    saveThreadState(t);
+    pending = failed;
+    await runPending('↻ Check lại vòng ' + retryRound + '/5: ');
+  }
 
   if (stageErr) throw stageErr;
   if (!t.stopRequested) {
@@ -1408,7 +1436,7 @@ async function runSingleStage(t, stageName) {
       if (t.stopRequested) throw { stopped: true };
       state.runningStage = null;
       state.stage = 'stopped';
-      addLog(t, 'Cào xong phần còn thiếu: tổng ' + state.crawl.products.length + ' SP (sau gộp + khử trùng). Bấm "▶ Lọc 3 tầng phần đã cào"/"↻ Lọc lại" hoặc "Chạy tiếp" để lọc + check ảnh.');
+      addLog(t, 'Cào xong phần còn thiếu: tổng ' + state.crawl.products.length + ' SP (sau gộp + khử trùng). Bấm "▶ Lọc luôn"/"↻ Lọc lại" hoặc "Chạy tiếp" để lọc + check ảnh trên tổng mới.');
       saveThreadState(t);
     } else if (stageName === 'filter' || stageName === 'filter-check') {
       state.runningStage = 'filter'; saveThreadState(t);
@@ -4666,7 +4694,15 @@ var server = http.createServer(async function (req, res) {
       if (!rt) return sendJson(res, 400, { ok: false, error: 'Không tìm thấy luồng để chạy tiếp.' });
       if (rt.running || autoLoopRunning(rt)) return sendJson(res, 400, { ok: false, error: threadLabel(rt) + ' đang chạy rồi (hoặc đang chạy vòng lặp ⚡ Tự động).' });
       if (!rt.state.input) return sendJson(res, 400, { ok: false, error: threadLabel(rt) + ' chưa có phiên nào để chạy tiếp.' });
-      if (rt.state.finished) return sendJson(res, 400, { ok: false, error: 'Phiên của ' + threadLabel(rt) + ' đã hoàn tất.' });
+      // Đã Lọc luôn phần đã cào thì phiên chốt Hoàn tất cho file tạm,
+      // nhưng cào vẫn còn thiếu: Chạy tiếp vẫn phải cào nốt phần còn
+      // lại rồi lọc + check trên tổng mới (stageCrawlApi hạ cờ lọc/check
+      // khi cào bổ sung xong). Chỉ chặn khi cào cũng đã xong hết.
+      if (rt.state.finished && rt.state.crawl.done) return sendJson(res, 400, { ok: false, error: 'Phiên của ' + threadLabel(rt) + ' đã hoàn tất.' });
+      if (rt.state.finished && !rt.state.crawl.done) {
+        rt.state.finished = false;
+        rt.state.finishedAt = null;
+      }
       var rConc = Number(rb.checkConcurrency);
       if (rb.checkConcurrency !== undefined && isFinite(rConc)) {
         rt.state.input.checkConcurrency = clampCheckConcurrency(rConc, CHECK_CONCURRENCY_DEFAULT);
@@ -4804,16 +4840,11 @@ var server = http.createServer(async function (req, res) {
         return sendJson(res, 400, { ok: false, error: threadLabel(ut) + ' chưa có kết quả lọc để check ảnh — hãy chạy lọc trước.' });
       }
       if (ub2.checkConcurrency !== undefined && isFinite(concIn)) ust.input.checkConcurrency = clampCheckConcurrency(concIn, CHECK_CONCURRENCY_DEFAULT);
-      // Thử lại link từng check LỖI: xóa kết quả ok=false để stageCheck
-      // check lại các link đó; link đã có kết quả thật giữ nguyên.
       var retryN = 0;
-      Object.keys(ust.check.results).forEach(function (u) {
-        if (ust.check.results[u] && ust.check.results[u].ok === false) { delete ust.check.results[u]; retryN++; }
-      });
       ust.check.done = false;
       ust.finished = false;
       ust.finishedAt = null;
-      addLog(ut, '↻ Check ảnh tiếp: chỉ check các link trong tập đã lọc CHƯA có kết quả' + (retryN ? ', thử lại ' + retryN + ' link từng check lỗi' : '') + ' — link đã có kết quả không check lại.');
+      addLog(ut, '↻ Check tiếp: chỉ check các link trong tập đã lọc CHƯA có kết quả — link đã có kết quả (kể cả từng lỗi) không check lại.');
       saveThreadState(ut);
       runSingleStage(ut, 'check');
       return sendJson(res, 200, { ok: true });
