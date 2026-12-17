@@ -34,9 +34,9 @@ var CHECK_CONCURRENCY_DEFAULT = 50; // số luồng check ảnh mặc định �
 var CHECK_CONCURRENCY_MAX = 50;
 var CRAWL_CONCURRENCY_DEFAULT = 1; // từ khóa cào song song mặc định — chọn được 1..20 (mặc định 10 từ bản -19)
 var CRAWL_CONCURRENCY_MAX = 5;
-var CHECK_TIMEOUT_MS = 60000;
-var CHECK_ATTEMPTS = 2;
-var MAX_CONSECUTIVE_NET_FAIL = 5; // lỗi mạng liên tiếp nhiều lần -> coi là lỗi công đoạn, dừng để chạy tiếp sau
+var CHECK_TIMEOUT_MS = 120000;
+var CHECK_ATTEMPTS = 3;
+var MAX_CONSECUTIVE_NET_FAIL = 50; // lỗi mạng liên tiếp rất nhiều lần mới dừng (50 luồng song song thì timeout dồn cục là bình thường, link lỗi được check lại ở vòng sau)
 
 // ------------------------- STATE CỦA 1 LUỒNG -------------------------
 
