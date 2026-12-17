@@ -1234,6 +1234,8 @@ async function stageCheck(t) {
   var limit = Number(state.input.checkLimit) || 0;
   if (limit > 0) urls = urls.slice(0, limit);
   var pending = urls.filter(function (u) { return !state.check.results[u]; });
+  var initialPending = pending.length;
+  var isRetryRound = false;
   var idx = 0;
   var consecutiveNetFail = 0;
   var stageErr = null;
@@ -1255,6 +1257,10 @@ async function stageCheck(t) {
         checkedAt: new Date().toISOString()
       };
       full.ghi_chu = classifyC(full);
+      // Đếm số lần link này đã được TỰ check lại (trần 5 lần/link, lưu
+      // theo kết quả) để các lượt chạy sau không check lại vô hạn.
+      var prevRec = state.check.results[url];
+      full.recheck_count = ((prevRec && Number(prevRec.recheck_count)) || 0) + (isRetryRound ? 1 : 0);
       state.check.results[url] = full;
       saveThreadState(t); // LƯU NGAY TỪNG LINK — resume sẽ không check lại link này
       if (rec.network) {
@@ -1286,23 +1292,90 @@ async function stageCheck(t) {
   await runPending('Check ảnh: ');
   // Tự check lại link KHÔNG ĐẠT tối đa 5 vòng (API check ảnh đôi khi trả
   // thiếu ảnh/mô tả nhất thời) — đạt rồi thì thôi, hết 5 vòng vẫn không
-  // đạt mới chốt không đạt.
+  // đạt mới chốt không đạt. Ba chốt chặn để không check lại vô hạn:
+  //  - Chỉ chạy khi lượt này thật sự vừa check link mới (initialPending
+  //    > 0): bấm "↻ Check tiếp" lúc không còn link chưa check thì không
+  //    kích hoạt check lại, đúng nghĩa "check tiếp thôi".
+  //  - Mỗi link tối đa 5 lần tự check lại TỔNG CỘNG (recheck_count lưu
+  //    theo kết quả): cào bổ sung/lọc lại/vòng lặp tự động sau này cũng
+  //    không check lại link cũ quá 5 lần.
+  //  - Không xóa kết quả cũ trước khi check lại: kết quả mới ghi đè khi
+  //    xong, nên bấm Dừng/mất điện giữa vòng check lại vẫn giữ kết quả
+  //    cũ và số đã check không tụt xuống.
   for (var retryRound = 1; retryRound <= 5; retryRound++) {
-    if (stageErr || t.stopRequested) break;
+    if (stageErr || t.stopRequested || !initialPending) break;
     var failed = urls.filter(function (u) {
       var r = state.check.results[u];
-      return r && r.ghi_chu !== 'Đạt';
+      return r && r.ghi_chu !== 'Đạt' && (Number(r.recheck_count) || 0) < 5;
     });
     if (failed.length < 10) break; // dưới 10 link không đạt thì không check lại
-    failed.forEach(function (u) { delete state.check.results[u]; });
-    saveThreadState(t);
     pending = failed;
+    isRetryRound = true;
     await runPending('↻ Check lại vòng ' + retryRound + '/5: ');
+    isRetryRound = false;
   }
 
   if (stageErr) throw stageErr;
   if (!t.stopRequested) {
     state.check.done = true;
+    saveThreadState(t);
+  }
+}
+
+
+// ------------------------- CAPTION SAU CHECK ẢNH -------------------------
+// Form caption chốt: lấy tiêu đề sản phẩm, bỏ hashtag cũ + câu hook,
+// gắn đúng 4 hashtag #ShopeeSG #AI #<Category> #Shopping, tiêu đề +
+// hashtag không quá 150 ký tự, category phân loại theo tiêu đề (Muse).
+// Caption thay cột title trong file cuối; lỗi Muse thì giữ title gốc,
+// không làm hỏng phiên.
+async function stageCaption(t) {
+  var state = t.state;
+  var todo = state.filter.products.filter(function (p) {
+    var c = state.check.results[p.url];
+    return c && c.ghi_chu === 'Đạt' && !c.caption;
+  });
+  if (!todo.length || t.stopRequested) return;
+  addLog(t, '✍️ Tạo caption cho ' + todo.length + ' sản phẩm đạt (Muse phân loại category theo tiêu đề)…');
+  saveThreadState(t);
+  var BATCH = 40;
+  for (var i = 0; i < todo.length; i += BATCH) {
+    if (t.stopRequested) return;
+    var batch = todo.slice(i, i + BATCH);
+    var lines = batch.map(function (p, j) {
+      var c = state.check.results[p.url];
+      return (j + 1) + '. ' + String(c.title || p.name || '').replace(/\s+/g, ' ').trim();
+    });
+    var prompt = 'For each Shopee Singapore product title below: (1) clean the title — remove old hashtags and any hook/marketing sentence, keep only the product name itself; ' +
+      '(2) classify it into ONE category (1-2 English words, PascalCase, no spaces, no # sign, e.g. HomeLiving, Beauty, Electronics, Fashion, BabyKids, Kitchen, Sports, Pets, Toys, Health). ' +
+      'Reply with ONLY numbered lines in this exact format: "N. Category | Cleaned title". No explanation, no extra text.\n\n' + lines.join('\n');
+    var cats = {};
+    var cleanTitles = {};
+    try {
+      var text = await callMuse2apiChat(prompt, localConfig.muse2apiKeywordAccountId);
+      String(text).split(/\r?\n/).forEach(function (ln) {
+        var m = /^\s*(\d+)\s*[.)\-]\s*#?([A-Za-z][A-Za-z0-9]*)\s*\|\s*(.+)$/.exec(ln);
+        if (m) { cats[Number(m[1])] = m[2]; cleanTitles[Number(m[1])] = m[3].trim(); }
+      });
+    } catch (e) {
+      addLog(t, '⚠ Không tạo được caption bằng Muse (' + ((e && e.message) || e) + ') — file cuối giữ title gốc cho phần còn lại.');
+      saveThreadState(t);
+      return;
+    }
+    batch.forEach(function (p, j) {
+      var c = state.check.results[p.url];
+      var cat = cats[j + 1] || 'ShoppingFinds';
+      var tags = '#ShopeeSG #AI #' + cat + ' #Shopping';
+      var title = String(cleanTitles[j + 1] || c.title || p.name || '')
+        .replace(/#\S+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      var maxTitle = 150 - tags.length - 1;
+      if (title.length > maxTitle) title = title.slice(0, maxTitle).replace(/\s+\S*$/, '').trim();
+      c.caption = (title ? title + ' ' : '') + tags;
+    });
+    saveThreadState(t);
+    addLog(t, '✍️ Caption: đã xong ' + Math.min(i + BATCH, todo.length) + '/' + todo.length + ' sản phẩm.');
     saveThreadState(t);
   }
 }
@@ -1388,6 +1461,8 @@ async function runPipeline(t) {
       await stageCheck(t);
     }
     if (t.stopRequested && !state.check.done) throw { stopped: true };
+    await stageCaption(t);
+    if (t.stopRequested) throw { stopped: true };
     finishSession(t);
   } catch (e) {
     state.runningStage = null;
@@ -1446,6 +1521,7 @@ async function runSingleStage(t, stageName) {
         state.runningStage = 'check'; saveThreadState(t);
         await stageCheck(t);
         if (t.stopRequested && !state.check.done) throw { stopped: true };
+        await stageCaption(t);
         finishSession(t);
       } else
       if (syncCheckCompletion(t)) {
@@ -1456,13 +1532,14 @@ async function runSingleStage(t, stageName) {
         state.finishedAt = null;
         state.stage = 'stopped';
         var cc = countCheckedInSet(state);
-        addLog(t, 'Lọc lại xong: ' + state.filter.products.length + ' SP qua lọc — đã có kết quả check ' + cc.checked + '/' + cc.total + ' link (giữ nguyên, không check lại), còn ' + (cc.total - cc.checked) + ' link chưa check. Bấm "↻ Check tiếp / lại" trong thẻ Check ảnh hoặc "Chạy tiếp" để check nốt.');
+        addLog(t, 'Lọc lại xong: ' + state.filter.products.length + ' SP qua lọc — đã có kết quả check ' + cc.checked + '/' + cc.total + ' link (giữ nguyên, không check lại), còn ' + (cc.total - cc.checked) + ' link chưa check. Bấm "↻ Check tiếp" trong thẻ Check ảnh hoặc "Chạy tiếp" để check nốt.');
         saveThreadState(t);
       }
     } else if (stageName === 'check') {
       state.runningStage = 'check'; saveThreadState(t);
       await stageCheck(t);
       if (t.stopRequested && !state.check.done) throw { stopped: true };
+      await stageCaption(t);
       finishSession(t);
     }
   } catch (e) {
@@ -1912,6 +1989,7 @@ function publicConfig() {
       return {
         id: id,
         hasCookie: !!ck.trim(),
+        cookie: ck,
         cookieLen: ck.length,
         cookieTail: ck.length > 4 ? ck.slice(-4) : '',
         maxProducts: t.maxProducts || '150',
@@ -4727,8 +4805,9 @@ var server = http.createServer(async function (req, res) {
     //  - stage 'filter': lọc lại từ dữ liệu cào ĐÃ LƯU — TUYỆT ĐỐI không
     //    gọi API cào — bằng ngưỡng hiện tại (đã bán / hoa hồng / loại SP).
     //  - stage 'check' : chỉ check link trong tập đã lọc CHƯA có kết quả
-    //    + thử lại các link từng check LỖI (kết quả ok=false bị xóa để
-    //    check lại); link đã có kết quả thật giữ nguyên, không check lại.
+    //    (kể cả link từng check lỗi cũng không thử lại); riêng link KHÔNG
+    //    ĐẠT được tự check lại tối đa 5 lần/link ngay trong lượt check
+    //    vừa chạy, khi còn từ 10 link không đạt trở lên.
     if (req.method === 'POST' && p === '/api/rerun-stage') {
       var ub2 = await readBody(req);
       var ut = findThread(ub2.threadId);
@@ -5063,7 +5142,7 @@ var server = http.createServer(async function (req, res) {
         var m = /\/product\/(\d+)\/(\d+)/.exec(pr.url || '');
         var shopId = m ? Number(m[1]) : '';
         var itemId = m ? Number(m[2]) : '';
-        eaoa.push([pr.url || '', itemId, shopId, c.title || '', c.first_image || '', c.description || '']);
+        eaoa.push([pr.url || '', itemId, shopId, c.caption || c.title || '', c.first_image || '', c.description || '']);
         nPass++;
       });
       if (!nPass) return sendJson(res, 400, { ok: false, error: threadLabel(xt2) + ' chưa có sản phẩm nào ĐẠT sau check ảnh để xuất file cuối.' });

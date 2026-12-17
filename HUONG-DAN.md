@@ -507,16 +507,18 @@ các ô nhập** phía trên, không dùng giá trị cũ của lần chạy tr�
   - Link **bị loại ra**: không tính vào số đã check và không vào file cuối nữa.
   - Nếu tập mới tình cờ đã có đủ kết quả check cho mọi link, phiên **Hoàn tất
     ngay** mà không cần check thêm link nào.
-- **↻ Check tiếp / lại** (thẻ Check ảnh): chỉ check các link trong tập đã lọc
-  **chưa có kết quả**, đồng thời **thử lại các link từng check lỗi**; link đã
-  có kết quả (Đạt / Không đạt) giữ nguyên, không check lại.
+- **↻ Check tiếp** (thẻ Check ảnh): chỉ check các link trong tập đã lọc
+  **chưa có kết quả** (link từng check lỗi cũng không thử lại). Riêng trong
+  một lượt check vừa chạy, link **Không đạt** được tự check lại tối đa
+  **5 lần/link** nếu còn từ **10 link không đạt** trở lên; dưới 10 thì chốt
+  luôn. Bấm Check tiếp khi không còn link chưa check sẽ không check lại gì.
 - **Thẻ Hoàn tất** chứa chính nút **⬇ Tải file Excel cuối (6 cột)** — nút tải
   duy nhất của luồng; bật khi tập hiện tại có sản phẩm ĐẠT check ảnh.
 
 Sau khi chạy lại một bước, các bước phía sau tự chuyển về trạng thái đúng
 thực tế (vd lọc lại xong mà tập mới chưa check đủ: thẻ Check ảnh hiện "Đã
 dừng / Chờ" kèm số link còn thiếu, thẻ Hoàn tất về "Chờ"). Lúc đó bấm
-**↻ Check tiếp / lại** trong thẻ Check ảnh hoặc nút **Chạy tiếp** chính đều
+**↻ Check tiếp** trong thẻ Check ảnh hoặc nút **Chạy tiếp** chính đều
 đi tiếp được từ đúng điểm đó. Trong lúc luồng đang chạy (bất kỳ bước nào),
 mọi nút chạy lại đều bị khóa; muốn dừng thì bấm **⏹ Dừng** ngay trong thẻ
 của bước đang chạy hoặc nút Dừng chính — dữ liệu của bước đang chạy dở vẫn
@@ -525,7 +527,7 @@ của bước đang chạy hoặc nút Dừng chính — dữ liệu của bư�
 **Ví dụ đúng tình huống thường gặp:** chạy xong hết nhưng check ảnh ra ít
 sản phẩm quá vì đã lọc quá tay ở tầng Loại sản phẩm → sửa ô **Loại sản phẩm**
 từ `Nội địa` thành `Cả hai` → bấm **↻ Lọc lại** (tập lọc nở ra, không tốn
-lượt cào, các link cũ giữ nguyên kết quả check) → bấm **↻ Check tiếp / lại**
+lượt cào, các link cũ giữ nguyên kết quả check) → bấm **↻ Check tiếp**
 để check bổ sung đúng các link mới vào tập → tải file cuối trong thẻ Hoàn tất.
 
 ## Thông báo lỗi — đọc sao cho đúng

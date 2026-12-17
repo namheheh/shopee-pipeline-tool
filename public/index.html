@@ -826,7 +826,10 @@ function applySettings(c) {
 function renderCookieStatus(c, meta) {
   if (meta && meta.hasCookie) {
     c.els.cookieStatus.innerHTML = '— đã lưu (' + meta.cookieLen + ' ký tự' +
-      (meta.cookieTail ? ', cuối …' + esc(meta.cookieTail) : '') + '), dán cookie mới nếu muốn thay';
+      (meta.cookieTail ? ', cuối …' + esc(meta.cookieTail) : '') + ')';
+    // Hiện luôn cookie đã lưu trong ô (demo chạy trên máy của bạn) —
+    // chỉ điền khi ô chưa bị sửa dở để không ghi đè cookie đang dán.
+    if (!c.cookieDirty && typeof meta.cookie === 'string') c.els.cookie.value = meta.cookie;
   } else {
     c.els.cookieStatus.textContent = '— chưa lưu cookie trên máy này';
   }
@@ -1088,7 +1091,6 @@ function saveConfigAll() {
       c.tid = meta.id;
       c.cookieDirty = false;
       c.mpDirty = false;
-      c.els.cookie.value = '';
       renderCookieStatus(c, meta);
     });
     renumberClusters();
