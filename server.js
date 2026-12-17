@@ -152,12 +152,14 @@ function readAppVersion() {
 }
 var APP_VERSION = readAppVersion();
 var updateRuntime = { applying: false, lastCheckAt: null, lastCheck: null };
-// Độ sâu cào chọn theo trang (nhãn UI ↔ maxProducts gửi API đối tác):
-// Trang 1 = 150, Trang 3 = 600, Trang 5 = 1200, Trang 10 = 3000,
-// Tối đa = max. Trang 10 (3000) là mức MỚI — gói đối tác cho phép tối đa
-// 5000 SP/từ khóa; nếu API từ chối, lỗi đi qua cơ chế phân loại lỗi sẵn có.
-var MAX_PRODUCTS_CHOICES = ['150', '600', '1200', '3000', 'max'];
-var MAX_PRODUCTS_LEVELS = [150, 600, 1200, 3000, 5000];
+// Độ sâu cào theo TRANG THẬT (người dùng chốt 2026-12-17: chỉ 1/3/5/10
+// trang). API đối tác chỉ nhận maxProducts nên quy đổi ~24 SP/trang
+// (số đo thật: 289 SP/12 trang, 541/23, 714/31): Trang 1 = 24,
+// Trang 3 = 72, Trang 5 = 120, Trang 10 = 240 SP/từ khóa.
+var MAX_PRODUCTS_CHOICES = ['24', '72', '120', '240'];
+var MAX_PRODUCTS_LEVELS = [24, 72, 120, 240];
+// Giá trị cũ (nhãn Trang nhưng mức SP lớn) di trú về cùng nhãn trang thật
+var MAX_PRODUCTS_LEGACY = { '150': '24', '600': '72', '1200': '120', '3000': '240', '5000': '240', 'max': '240' };
 
 function sanitizeId(id) {
   id = String(id || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -166,23 +168,23 @@ function sanitizeId(id) {
 function genThreadId() {
   return 't' + Date.now().toString(36) + Math.floor(Math.random() * 1e5).toString(36);
 }
-// Chuẩn hoá maxProducts về 1 trong 5 mức hợp lệ. Giá trị cũ/lạ được kẹp
-// LÊN mức hợp lệ gần nhất phía trên (vd 300 của "Trang 2" cũ -> 600
-// "Trang 3"); vượt mức cao nhất thì về 3000; 'max' giữ nguyên; rỗng/rác
-// trả null để nơi gọi dùng fallback. Áp dụng khi đọc config/state cũ lẫn
-// khi validate giá trị client gửi lên.
+// Chuẩn hoá maxProducts về 1 trong 4 mức trang thật (24/72/120/240).
+// Mức cũ di trú theo cùng nhãn trang qua MAX_PRODUCTS_LEGACY; giá trị lạ
+// kẹp LÊN mức hợp lệ gần nhất phía trên, vượt mức cao nhất về 240; rỗng/
+// rác trả null để nơi gọi dùng fallback. Áp dụng khi đọc config/state cũ
+// lẫn khi validate giá trị client gửi lên.
 function normalizeMaxProducts(v) {
   var s = String(v == null ? '' : v).trim();
-  if (s === 'max') return '5000'; // Tối đa cũ = Trang 20
+  if (MAX_PRODUCTS_LEGACY[s]) return MAX_PRODUCTS_LEGACY[s];
   var n = Number(s);
   if (!s || !isFinite(n) || n <= 0) return null;
   for (var i = 0; i < MAX_PRODUCTS_LEVELS.length; i++) {
     if (n <= MAX_PRODUCTS_LEVELS[i]) return String(MAX_PRODUCTS_LEVELS[i]);
   }
-  return '5000';
+  return '240';
 }
 function validMaxProducts(v, fallback) {
-  return normalizeMaxProducts(v) || normalizeMaxProducts(fallback) || '150';
+  return normalizeMaxProducts(v) || normalizeMaxProducts(fallback) || '72';
 }
 
 // Đọc config — tương thích ngược các format cũ:
@@ -210,7 +212,7 @@ function loadConfig() {
       cfg.muse2apiChatAccountId = sanitizeAccountId(c.muse2apiChatAccountId);
       cfg.muse2apiKeywordAccountId = sanitizeAccountId(c.muse2apiKeywordAccountId);
       cfg.autoCheckUpdate = c.autoCheckUpdate !== false; // mặc định BẬT tự kiểm tra cập nhật khi mở web
-      var defMp = validMaxProducts(c.maxProducts, '1200'); // mặc định Trang 5
+      var defMp = validMaxProducts(c.maxProducts, '72'); // mặc định Trang 3 thật
       if (Array.isArray(c.threads) && c.threads.length) {
         cfg.threads = c.threads.map(function (th, i) {
           th = th || {};
@@ -230,7 +232,7 @@ function loadConfig() {
       }
     }
   } catch (e) { console.error('Lỗi đọc config.local.json:', e.message); }
-  if (!cfg.threads.length) cfg.threads = [{ id: 't1', cookie: '', maxProducts: '150' }];
+  if (!cfg.threads.length) cfg.threads = [{ id: 't1', cookie: '', maxProducts: '72' }];
   return cfg;
 }
 
@@ -766,9 +768,9 @@ async function stageCrawlApi(t) {
   if (!cookies.length) {
     throw stageError('CHƯA DÁN COOKIE Shopee cho ' + threadLabel(t) + '. Hãy dán cookie vào cụm ' + threadLabel(t) + ', bấm Lưu cấu hình, rồi bấm "Chạy tiếp".', 'cookie');
   }
-  // Chuẩn hoá cả ở đây: state phiên cũ có thể còn maxProducts=300 (Trang 2
-  // cũ) -> di trú thành 600 (Trang 3) trước khi gửi API đối tác.
-  var mpRaw = validMaxProducts(state.input.maxProducts || t.maxProducts, '150');
+  // Chuẩn hoá cả ở đây: state phiên cũ còn mức SP cũ (vd 600) -> di trú
+  // thành mức trang thật cùng nhãn (72 = Trang 3) trước khi gửi API.
+  var mpRaw = validMaxProducts(state.input.maxProducts || t.maxProducts, '72');
   var maxProducts = (mpRaw === 'max') ? 'max' : Number(mpRaw);
 
   // Danh sách từ khóa của phiên — bỏ trùng, giữ thứ tự nhập. Vòng lặp
@@ -1942,7 +1944,7 @@ function publicConfig() {
         cookie: ck,
         cookieLen: ck.length,
         cookieTail: ck.length > 4 ? ck.slice(-4) : '',
-        maxProducts: t.maxProducts || '150',
+        maxProducts: t.maxProducts || '72',
         schedule: t.schedule || null
       };
     })
@@ -4500,11 +4502,11 @@ var server = http.createServer(async function (req, res) {
           return {
             id: id,
             cookie: cookie,
-            maxProducts: validMaxProducts(e.maxProducts, existing ? existing.maxProducts : '150'),
+            maxProducts: validMaxProducts(e.maxProducts, existing ? existing.maxProducts : '72'),
             schedule: e.schedule !== undefined ? sanitizeSchedule(e.schedule) : (existing ? existing.schedule : null)
           };
         });
-        if (!list.length) list = [{ id: genThreadId(), cookie: '', maxProducts: '150' }];
+        if (!list.length) list = [{ id: genThreadId(), cookie: '', maxProducts: '72' }];
         applyConfigThreads(list);
       } else if (Array.isArray(cb.cookies)) {
         // Tương thích ngược: client cũ gửi mảng cookies theo vị trí
@@ -4513,10 +4515,10 @@ var server = http.createServer(async function (req, res) {
           return {
             id: old ? old.id : genThreadId(),
             cookie: String(s || ''),
-            maxProducts: old ? old.maxProducts : '150'
+            maxProducts: old ? old.maxProducts : '72'
           };
         });
-        if (!list2.length) list2 = [{ id: genThreadId(), cookie: '', maxProducts: '150' }];
+        if (!list2.length) list2 = [{ id: genThreadId(), cookie: '', maxProducts: '72' }];
         applyConfigThreads(list2);
       } else if (typeof cb.cookie === 'string' && cb.cookie.trim()) {
         var first = threads[threadOrder[0]];
@@ -4592,7 +4594,7 @@ var server = http.createServer(async function (req, res) {
     }
 
     // Kiểm tra cookie của 1 luồng: gọi search-products NHẸ NHẤT có thể
-    // (1 từ khóa, maxProducts=150 là mức nhỏ nhất hiện có) — CHỈ chạy khi
+    // (1 từ khóa, maxProducts=24 = Trang 1 thật) — CHỈ chạy khi
     // người dùng bấm nút, và tốn 1 lượt cào nhỏ. Phân loại kết quả theo
     // đúng bảng phân loại lỗi: sống / chết (cookie) / key / quota / chưa kết luận.
     if (req.method === 'POST' && p === '/api/check-cookie') {
@@ -4614,7 +4616,7 @@ var server = http.createServer(async function (req, res) {
           country: 'sg',
           keywords: ['bag'],
           cookies: xcookies,
-          maxProducts: 150,
+          maxProducts: 24,
           sortBy: 'sales',
           checkCommission: false,
           onlyWithCommission: false

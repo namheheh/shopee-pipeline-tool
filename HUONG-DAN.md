@@ -69,7 +69,7 @@ Nếu mở `start.bat` mà thấy báo **demo đang chạy sẵn** (server cũ v
    ⚠ Cookie coi như mật khẩu: **không dán cookie vào chat hay nơi công cộng**. Cookie từng bị lộ
    thì hãy đăng xuất Shopee (mọi thiết bị) rồi đăng nhập lại để được cấp cookie mới.
 3. **Kiểm tra cookie (từng luồng):** mỗi trang luồng có nút **🍪 Kiểm tra cookie** — hệ thống gọi thử API
-   đối tác bằng cookie của luồng đó (1 lượt cào nhỏ ở mức Trang 1 — maxProducts=150) và báo ngay:
+   đối tác bằng cookie của luồng đó (1 lượt cào nhỏ ở mức Trang 1 thật — maxProducts=24) và báo ngay:
    **cookie còn SỐNG** / **cookie đã CHẾT** / **chưa kết luận được** (khi đó biết chắc khi cào thật).
    Lưu ý: kiểm tra **tốn 1 lượt cào nhỏ** trong hạn mức của gói.
 4. Bấm **Lưu cấu hình**. Key + cookie các luồng được lưu vào file `config.local.json`
@@ -83,14 +83,14 @@ Nếu mở `start.bat` mà thấy báo **demo đang chạy sẵn** (server cũ v
 
 ### Lượt chạy đầu tiên — để mức Trang 1
 
-- Độ sâu cào chọn theo **trang** trong trang luồng. Đối chiếu giá trị kỹ thuật bên dưới
-  (maxProducts gửi API đối tác): **Trang 1 = 150 SP/từ khóa**, **Trang 3 = 600**,
-  **Trang 5 = 1200**, **Trang 10 = 3000**, **Tối đa = max** (cào hết các trang).
-  Trang 10 (3000 SP/từ khóa) là mức mới thêm; nếu API đối tác từ chối mức này,
-  demo sẽ báo lỗi như bình thường và bấm **Chạy tiếp** sau khi hạ mức là chạy tiếp được.
-  Luồng cũ đang để mức 300 ("Trang 2" trước đây) sẽ tự chuyển thành Trang 3 (600).
-- Lượt đầu hãy chọn **Trang 1** (mức mặc định trong trang luồng) và 1 từ khóa cho nhanh.
-  Ổn rồi mới tăng lên (Trang 3 / Trang 5 / Trang 10 / Tối đa).
+- Độ sâu cào chọn theo **trang Shopee thật** trong trang luồng: chỉ còn
+  **Trang 1 / 3 / 5 / 10**. API đối tác chỉ nhận số sản phẩm tối đa nên demo quy đổi
+  ~24 SP/trang (maxProducts gửi API đối tác): **Trang 1 = 24 SP/từ khóa**,
+  **Trang 3 = 72**, **Trang 5 = 120**, **Trang 10 = 240**.
+  Luồng cũ đang để mức cũ sẽ tự chuyển thành cùng nhãn trang thật
+  (vd Trang 3 cũ 600 SP -> Trang 3 thật 72 SP).
+- Lượt đầu hãy chọn **Trang 1** và 1 từ khóa cho nhanh.
+  Ổn rồi mới tăng lên (Trang 3 / Trang 5 / Trang 10).
 - Ô **"Từ khóa cào song song (1–20)"** (mặc định 3): số từ khóa được cào CÙNG LÚC
   trong 1 luồng cho nhanh hơn. Kết quả gộp vẫn theo đúng thứ tự danh sách từ khóa
   như khi cào lần lượt; 1 từ khóa lỗi thì demo ngừng cào thêm từ khóa mới, các từ
