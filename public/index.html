@@ -1529,6 +1529,23 @@ function renderThread(c, ps) {
   c.els.resume.style.display = (!ps.running && !loopRunning && (ps.stage === 'error' || ps.stage === 'stopped' || (ps.stage === 'done' && ps.crawl && !ps.crawl.done))) ? '' : 'none';
   c.els.stop.style.display = ps.running ? '' : 'none';
   c.els.expFinal.disabled = !(ps.check && ps.check.pass > 0);
+  // Hoàn tất xong tự tải file cuối về máy (1 lần cho mỗi lần hoàn tất,
+  // chỉ khi trang đang mở và vừa chuyển sang Hoàn tất — mở lại trang
+  // với phiên đã xong từ trước thì không tự tải lại).
+  var loopJustDone = c._prevLoopRunning && !loopRunning && ps.autoLoop && ps.autoLoop.status === 'done';
+  if (ps.stage === 'done' && !loopRunning &&
+      ((c._prevStage && c._prevStage !== 'done') || loopJustDone) &&
+      ps.check && ps.check.pass > 0 && c.tid && c._autoDlFor !== ps.finishedAt) {
+    c._autoDlFor = ps.finishedAt;
+    var dl = document.createElement('a');
+    dl.href = '/api/export?thread=' + encodeURIComponent(c.tid);
+    dl.download = '';
+    document.body.appendChild(dl);
+    dl.click();
+    dl.remove();
+  }
+  c._prevStage = ps.stage;
+  c._prevLoopRunning = loopRunning;
   // Tiến độ vòng lặp ⚡ Tự động + nút thành nút dừng khi đang chạy
   if (c.els.kwPreview) c.els.kwPreview.textContent = loopRunning ? '⏹ Dừng tự động' : '👁 Kiểm tra từ khóa sẽ cào';
   if (ps.autoLoop && c.els.kwAutoMsg) {
