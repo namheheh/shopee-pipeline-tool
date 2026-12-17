@@ -891,6 +891,7 @@ async function stageCrawlApi(t) {
         ? '. Các từ khóa đã xong vẫn được lưu đĩa; bấm "Chạy tiếp" để cào tiếp các từ khóa chưa xong.)'
         : '. Các từ khóa trước đã cào xong và đã lưu đĩa; bấm "Chạy tiếp" để cào tiếp từ từ khóa này.)');
     var r;
+    var kwStartedAt = Date.now();
     try {
       var freshCookies = threadCookies(t);
       if (freshCookies.length && freshCookies.join('\n') !== cookies.join('\n')) {
@@ -988,7 +989,8 @@ async function stageCrawlApi(t) {
     var added = cr.products.length - beforeCount;
     acc.httpStatus = httpStatus;
     refreshApiInfo(httpStatus);
-    addLog(t, 'Từ khóa "' + kw + '": +' + added + ' SP (' + (kwPages === null ? '?' : kwPages) + ' trang)' +
+    addLog(t, 'Từ khóa "' + kw + '": +' + added + ' SP (' + (kwPages === null ? '?' : kwPages) + ' trang, ' +
+      Math.round((Date.now() - kwStartedAt) / 1000) + ' giây)' +
       (list.length !== added ? ' — API trả ' + list.length + ' SP, đã trùng/bỏ ' + (list.length - added) + ' SP' : '') +
       '. Tổng đã lấy: ' + cr.products.length + ' SP, ' + cr.pagesFetched + ' trang.');
     var rIdx = (cr.runningKeywords || []).indexOf(kw);
@@ -1028,7 +1030,7 @@ async function stageCrawlApi(t) {
         if (firstErr || t.stopRequested || !pendingIdx.length) { maybeResolve(); return; }
         launch();
       }
-      // Phóng request GIÃN CÁCH 2 giây/lượt thay vì bắn ồ ạt cùng lúc:
+      // Phóng request GIÃN CÁCH 1 giây/lượt thay vì bắn ồ ạt cùng lúc:
       // 10 request tìm kiếm đồng thời trên 1 cookie là kiểu dễ bị Shopee
       // gate 418 nhất (tool cào lần lượt từng từ thường không dính).
       var launchTimer = null;
@@ -1050,7 +1052,7 @@ async function stageCrawlApi(t) {
           step();
         });
         if (pendingIdx.length && activeCount < parallelN && !firstErr && !t.stopRequested) {
-          launchTimer = setTimeout(launch, 2000);
+          launchTimer = setTimeout(launch, 1000);
         }
         maybeResolve();
       }
@@ -1146,23 +1148,29 @@ function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 async function checkOne(t, url) {
   var lastErr = '';
   for (var attempt = 1; attempt <= CHECK_ATTEMPTS; attempt++) {
+    if (t && t.stopRequested) return { stopped: true };
+    var ctrl = new AbortController();
+    var timedOut = false;
+    if (t && t.abortCtrls) t.abortCtrls.add(ctrl);
+    // Timeout tính tới khi đọc xong body, không chỉ tới lúc server trả
+    // header: header về nhanh mà body treo thì vẫn phải hủy đúng hạn, và
+    // nút Dừng hủy được cả lúc đang đọc body (ctrl còn đăng ký tới cuối).
+    var timer = setTimeout(function () { timedOut = true; ctrl.abort(); }, CHECK_TIMEOUT_MS);
     try {
-      var ctrl = new AbortController();
-      if (t && t.abortCtrls) t.abortCtrls.add(ctrl);
-      var timer = setTimeout(function () { ctrl.abort(); }, CHECK_TIMEOUT_MS);
       var res = await fetch(IMAGE_API, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ urls: [url], cookie: '', delay: 0.3 }),
         signal: ctrl.signal
       });
-      clearTimeout(timer);
-      if (t && t.abortCtrls) t.abortCtrls.delete(ctrl);
       if (res.status === 400) {
         return { ok: false, network: false, error: 'URL không hợp lệ (HTTP 400)' };
       }
       var data = null;
-      try { data = await res.json(); } catch (e) { data = null; }
+      try { data = await res.json(); } catch (e) {
+        if (timedOut || (t && t.stopRequested)) throw e;
+        data = null;
+      }
       if (data) {
         var r = Array.isArray(data.results) ? data.results[0] : null;
         if (r && r.success) {
@@ -1185,9 +1193,11 @@ async function checkOne(t, url) {
         lastErr = 'API trả về dữ liệu không đọc được (HTTP ' + res.status + ')';
       }
     } catch (e) {
-      if (t && t.abortCtrls) t.abortCtrls.delete(ctrl);
       if (t && t.stopRequested) return { stopped: true };
       lastErr = 'Lỗi mạng/timeout: ' + ((e && e.message) || e);
+    } finally {
+      clearTimeout(timer);
+      if (t && t.abortCtrls) t.abortCtrls.delete(ctrl);
     }
     if (attempt < CHECK_ATTEMPTS) await sleep(1500);
   }
@@ -4598,6 +4608,7 @@ var server = http.createServer(async function (req, res) {
       if (!xcookies.length) {
         return sendJson(res, 200, { ok: false, verdict: 'dead', message: xlabel + ' chưa có cookie nào được lưu — hãy dán cookie vào cụm rồi bấm Lưu cấu hình trước.' });
       }
+      var xStartedAt = Date.now();
       try {
         var xr = await callSearchProducts(xkey, {
           country: 'sg',
@@ -4630,7 +4641,8 @@ var server = http.createServer(async function (req, res) {
             ok: true, verdict: 'alive',
             message: 'Cookie của ' + xlabel + ' còn SỐNG — API đối tác nạp được cookie' +
               (loaded !== null && loaded !== undefined ? ' (' + loaded + ' cookie)' : '') +
-              ' và trả dữ liệu bình thường' + (xlist ? ' (' + xlist.length + ' SP trong lượt kiểm tra)' : '') + '.'
+              ' và trả dữ liệu bình thường' + (xlist ? ' (' + xlist.length + ' SP trong lượt kiểm tra, không check hoa hồng, mất ' +
+              Math.round((Date.now() - xStartedAt) / 1000) + ' giây)' : '') + '.'
           });
         }
         return sendJson(res, 200, { ok: false, verdict: 'inconclusive', message: 'Chưa kết luận được — biết chắc khi cào thật. (API không báo lỗi nhưng cũng không thấy cookie nào được nạp / không có sản phẩm nào trả về.)' });
