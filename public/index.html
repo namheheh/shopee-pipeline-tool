@@ -1435,7 +1435,7 @@ function renderThread(c, ps) {
   // Lọc — phễu 1 dòng mũi tên; cảnh báo thiếu trường 1 dòng cam riêng;
   // ngưỡng lọc nằm trong "Xem chi tiết".
   var dFilter = 'Đã bán → Hoa hồng → Loại sản phẩm (AND).';
-  if (ps.filter.done && ps.filter.funnel) {
+  if (ps.filter.funnel) {
     var f = ps.filter.funnel;
     dFilter = '<div class="kv"><span class="funnel">Vào <b>' + f.total + '</b> → Đã bán <b>' + f.afterSold +
       '</b> → Hoa hồng <b>' + f.afterComm + '</b> → Loại SP <b>' + f.afterType + '</b></span></div>';

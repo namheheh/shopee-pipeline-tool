@@ -988,13 +988,18 @@ async function stageCrawlApi(t) {
     cr.perKeyword[kw] = { count: list.length, pages: kwPages, done: true, items: kwItems };
     recordUsedKeyword(kw); // sổ từ khóa đã dùng: 30 ngày không gọi lại khi tự động tạo
     rebuildProducts();
+    // Lọc 3 tầng NGAY khi từ khóa này cào xong, không chờ cào hết mọi
+    // từ khóa (người dùng chốt 2026-12-17): phễu lọc cập nhật dần theo
+    // từng từ khóa; lọc chốt (done) vẫn chạy lại khi cào xong toàn bộ.
+    if (state.input) stageFilter(t, { partial: true });
     var added = cr.products.length - beforeCount;
     acc.httpStatus = httpStatus;
     refreshApiInfo(httpStatus);
     addLog(t, 'Từ khóa "' + kw + '": +' + added + ' SP (' + (kwPages === null ? '?' : kwPages) + ' trang, ' +
       Math.round((Date.now() - kwStartedAt) / 1000) + ' giây)' +
       (list.length !== added ? ' — API trả ' + list.length + ' SP, đã trùng/bỏ ' + (list.length - added) + ' SP' : '') +
-      '. Tổng đã lấy: ' + cr.products.length + ' SP, ' + cr.pagesFetched + ' trang.');
+      '. Tổng đã lấy: ' + cr.products.length + ' SP, ' + cr.pagesFetched + ' trang' +
+      (state.filter && state.filter.funnel ? ', qua lọc 3 tầng: ' + state.filter.funnel.afterType + ' SP.' : '.'));
     var rIdx = (cr.runningKeywords || []).indexOf(kw);
     if (rIdx !== -1) cr.runningKeywords.splice(rIdx, 1);
     cr.currentKeyword = (cr.runningKeywords && cr.runningKeywords[0]) || null;
@@ -1103,7 +1108,8 @@ async function stageCrawlApi(t) {
 
 // ------------------------- CÔNG ĐOẠN 2: LỌC 3 TẦNG (AND, đúng thứ tự) -------------------------
 
-function stageFilter(t) {
+function stageFilter(t, opts) {
+  var partial = !!(opts && opts.partial);
   var state = t.state;
   var minSold = Number(state.input.minSold) || 0;
   var minComm = Number(state.input.minCommission) || 0;
@@ -1125,7 +1131,7 @@ function stageFilter(t) {
     return type === 'Cả hai' || p.product_type === type;
   });
   state.filter = {
-    done: true,
+    done: !partial,
     funnel: {
       total: all.length,
       afterSold: afterSold.length,
@@ -1137,9 +1143,9 @@ function stageFilter(t) {
     },
     products: afterType
   };
-  if (missingSold) addLog(t, 'Lọc: ' + missingSold + ' SP THIẾU historical_sold → không qua tầng 1 (nguồn dữ liệu không trả trường này).');
-  if (missingComm) addLog(t, 'Lọc: ' + missingComm + ' SP THIẾU commission_amount → không qua tầng 2.');
-  if (missingType && type !== 'Cả hai') addLog(t, 'Lọc: ' + missingType + ' SP THIẾU product_type → không qua tầng 3.');
+  if (!partial && missingSold) addLog(t, 'Lọc: ' + missingSold + ' SP THIẾU historical_sold → không qua tầng 1 (nguồn dữ liệu không trả trường này).');
+  if (!partial && missingComm) addLog(t, 'Lọc: ' + missingComm + ' SP THIẾU commission_amount → không qua tầng 2.');
+  if (!partial && missingType && type !== 'Cả hai') addLog(t, 'Lọc: ' + missingType + ' SP THIẾU product_type → không qua tầng 3.');
   saveThreadState(t);
 }
 
