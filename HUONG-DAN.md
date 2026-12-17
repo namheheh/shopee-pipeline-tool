@@ -513,7 +513,11 @@ các ô nhập** phía trên, không dùng giá trị cũ của lần chạy tr�
   **5 lần/link** nếu còn từ **10 link không đạt** trở lên; dưới 10 thì chốt
   luôn. Bấm Check tiếp khi không còn link chưa check sẽ không check lại gì.
 - **Thẻ Hoàn tất** chứa chính nút **⬇ Tải file Excel cuối (6 cột)** — nút tải
-  duy nhất của luồng; bật khi tập hiện tại có sản phẩm ĐẠT check ảnh.
+  duy nhất của luồng; bật khi tập hiện tại có sản phẩm ĐẠT check ảnh. Mỗi lần
+  luồng vừa Hoàn tất, file cuối **tự tải về máy** luôn (trang demo phải đang
+  mở; chạy vòng lặp ⚡ nhiều vòng thì chỉ tải một file tổng hợp khi vòng lặp
+  xong hẳn; mở lại trang với phiên đã xong từ trước thì không tự tải lại,
+  bấm nút tải như thường).
 
 Sau khi chạy lại một bước, các bước phía sau tự chuyển về trạng thái đúng
 thực tế (vd lọc lại xong mà tập mới chưa check đủ: thẻ Check ảnh hiện "Đã
