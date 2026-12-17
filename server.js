@@ -66,7 +66,7 @@ function emptyState() {
     },
     log: [],                   // nhật ký chạy của luồng: [{ at, msg }]
     filter: { done: false, funnel: null, products: [] },
-    check: { done: false, results: {} },  // results[url] = { image_count, first_image, title, description, ok, error, ghi_chu, checkedAt }
+    check: { done: false, results: {}, recheckArmed: false },  // results[url] = { image_count, first_image, title, description, ok, error, ghi_chu, checkedAt }; recheckArmed: lượt này đã check link mới nên còn nợ vòng tự check lại link không đạt (giữ qua Dừng/lỗi/restart, Chạy tiếp chạy nốt; ↻ Check tiếp xóa dấu này)
     autoLoop: null,            // vòng lặp ⚡ Tự động đủ link final: { target, round, maxRounds, status, keywords:[], topic, startedAt, finishedAt, lastError }
     finished: false
   };
@@ -991,7 +991,7 @@ async function stageCrawlApi(t) {
     // Lọc 3 tầng NGAY khi từ khóa này cào xong, không chờ cào hết mọi
     // từ khóa (người dùng chốt 2026-12-17): phễu lọc cập nhật dần theo
     // từng từ khóa; lọc chốt (done) vẫn chạy lại khi cào xong toàn bộ.
-    if (state.input) stageFilter(t, { partial: true });
+    if (state.input) { stageFilter(t, { partial: true }); enqueueIncrementalCheck(t); }
     var added = cr.products.length - beforeCount;
     acc.httpStatus = httpStatus;
     refreshApiInfo(httpStatus);
@@ -1246,13 +1246,122 @@ function classifyC(rec) {
   return 'Đạt';
 }
 
-async function stageCheck(t) {
+// Check ảnh NGAY theo từng từ khóa (người dùng chốt 2026-12-17): khi 1 từ
+// khóa cào xong + lọc xong, link qua lọc chưa check được đưa vào hàng đợi
+// check chạy nền song song với các từ khóa còn đang cào, không chờ cào hết.
+function enqueueIncrementalCheck(t) {
   var state = t.state;
+  if (!state.input || t.stopRequested) return;
+  if (!t._incCheck) t._incCheck = { queue: [], active: 0, checking: {}, waiters: [], checkedNew: 0, netFail: 0, netFailStop: false, gen: 0 };
+  var q = t._incCheck;
+  var gen = q.gen; // phiên hiện tại: Làm mới/chạy phiên mới tăng gen, worker của phiên cũ tự bỏ kết quả
+  if (q.netFailStop) return; // API check ảnh đang lỗi mạng hàng loạt — chờ khâu check chính báo lỗi, không đốt thêm link thành lỗi
+  var urls = state.filter.products.map(function (p) { return p.url; });
+  var limit = Number(state.input.checkLimit) || 0;
+  if (limit > 0) urls = urls.slice(0, limit);
+  urls.forEach(function (u) {
+    if (!state.check.results[u] && !q.checking[u] && q.queue.indexOf(u) === -1) q.queue.push(u);
+  });
+  var conc = checkConcurrency(t);
+  while (q.active < conc && q.queue.length) {
+    q.active++;
+    (async function () {
+      while (q.queue.length && !t.stopRequested && !q.netFailStop && q.gen === gen && t.state === state) {
+        var url = q.queue.shift();
+        if (state.check.results[url]) continue;
+        q.checking[url] = true;
+        var rec = await checkOne(t, url);
+        delete q.checking[url];
+        if (rec.stopped) break;
+        // Phiên đã bị Làm mới/thay bằng phiên mới trong lúc check link này:
+        // bỏ kết quả, không cộng checkedNew/netFail của phiên cũ vào phiên
+        // mới (tránh kích hoạt check lại oan hoặc báo lỗi mạng check oan).
+        if (q.gen !== gen || t.state !== state) break;
+        var full = {
+          image_count: rec.ok ? rec.image_count : 0,
+          first_image: rec.ok ? rec.first_image : '',
+          title: rec.ok ? rec.title : '',
+          description: rec.ok ? rec.description : '',
+          ok: !!rec.ok,
+          error: rec.ok ? '' : (rec.error || ''),
+          checkedAt: new Date().toISOString(),
+          recheck_count: 0
+        };
+        full.ghi_chu = classifyC(full);
+        state.check.results[url] = full;
+        state.check.recheckArmed = true; // link mới đã check nền: còn nợ vòng tự check lại, giữ dấu trên đĩa qua Dừng/lỗi/restart
+        q.checkedNew++; // stageCheck tính số này vào initialPending để vòng tự check lại link không đạt vẫn chạy dù check nền đã check hết
+        if (rec.network) {
+          q.netFail++;
+          if (q.netFail >= MAX_CONSECUTIVE_NET_FAIL) q.netFailStop = true;
+        } else {
+          q.netFail = 0;
+        }
+        saveThreadState(t);
+      }
+      q.active--;
+      if (!q.active) { // hết worker là báo xong, kể cả hàng đợi còn link do Dừng/lỗi mạng — không để stageCheck chờ vô hạn
+        var w = q.waiters.splice(0);
+        w.forEach(function (r) { r(); });
+      }
+      // Worker phiên cũ chiếm suất khiến phiên mới chưa phóng được worker:
+      // nó vừa thoát thì phóng bù cho hàng đợi của phiên mới.
+      if (q.gen !== gen && q.queue.length) enqueueIncrementalCheck(t);
+    })();
+  }
+}
+function waitIncrementalCheck(t) {
+  var q = t._incCheck;
+  if (!q || !q.active) return Promise.resolve();
+  return new Promise(function (r) { q.waiters.push(r); });
+}
+
+async function stageCheck(t, opts) {
+  var state = t.state;
+  await waitIncrementalCheck(t); // chờ check nền theo từ khóa xong, tránh check trùng link đang bay
   var urls = state.filter.products.map(function (p) { return p.url; });
   var limit = Number(state.input.checkLimit) || 0;
   if (limit > 0) urls = urls.slice(0, limit);
   var pending = urls.filter(function (u) { return !state.check.results[u]; });
-  var initialPending = pending.length;
+  var q = t._incCheck;
+  if (q) q.queue.length = 0; // khâu check chính tiếp quản phần chưa check theo state, bỏ hàng đợi nền còn sót (Dừng/lỗi mạng)
+  if (q && q.netFailStop && pending.length) {
+    // Check nền đã dừng vì lỗi mạng liên tiếp: báo lỗi ở khâu check như
+    // trước đây, phần chưa check giữ nguyên để Chạy tiếp check nốt —
+    // không chốt Hoàn tất với link lỗi hàng loạt. checkedNew giữ lại
+    // để lượt Chạy tiếp vẫn chạy vòng tự check lại link không đạt.
+    q.netFailStop = false;
+    q.netFail = 0;
+    var doneNet = urls.length - pending.length;
+    throw stageError(
+      'API check ảnh không phản hồi ổn định (lỗi mạng liên tiếp ' + MAX_CONSECUTIVE_NET_FAIL +
+      ' lần trong lúc check nền theo từ khóa). ' + threadLabel(t) + ' đã dừng ở khâu check ảnh — ' +
+      'đã lưu ' + doneNet + '/' + urls.length + ' link đã check. Bấm "Chạy tiếp" để check tiếp phần còn lại, không check lại link đã xong.',
+      'check');
+  }
+  if (q) { q.netFailStop = false; q.netFail = 0; }
+  // Link check nền vừa check trong lượt chạy này cũng là "link mới" của
+  // lượt này: tính vào initialPending để vòng tự check lại link không
+  // đạt (>= 10 link, tối đa 5 lần/link) vẫn chạy kể cả khi check nền đã
+  // check hết trước khi cào xong. Tiêu thụ xong thì xóa, lượt sau không
+  // tự kích hoạt lại.
+  var incNew = q ? (q.checkedNew || 0) : 0;
+  if (q) q.checkedNew = 0;
+  if (opts && opts.fromCheckTiep) {
+    // ↻ Check tiếp: dấu link mới của check nền (kể cả worker nền vừa lưu
+    // xong trong lúc stageCheck chờ ở trên) không kích hoạt vòng check
+    // lại — chỉ link chính lượt Check tiếp này check mới tính.
+    incNew = 0;
+    state.check.recheckArmed = false;
+  }
+  // recheckArmed giữ qua Dừng/lỗi/restart: lượt trước đã check link mới
+  // mà chưa chạy xong vòng tự check lại thì Chạy tiếp chạy nốt vòng đó,
+  // kể cả khi không còn link chưa check nào (pending = 0).
+  var initialPending = pending.length + incNew + (state.check.recheckArmed ? 1 : 0);
+  if (initialPending > 0 && !state.check.recheckArmed) {
+    state.check.recheckArmed = true;
+    saveThreadState(t);
+  }
   var isRetryRound = false;
   var idx = 0;
   var consecutiveNetFail = 0;
@@ -1336,6 +1445,7 @@ async function stageCheck(t) {
   if (stageErr) throw stageErr;
   if (!t.stopRequested) {
     state.check.done = true;
+    state.check.recheckArmed = false; // vòng tự check lại đã chạy xong (hoặc dưới 10 link không đạt) — hết nợ
     saveThreadState(t);
   }
 }
@@ -1351,7 +1461,7 @@ async function stageCheck(t) {
 // link đó quay lại tập ở lần lọc sau.
 
 function effectiveCheckUrls(state) {
-  if (!state.filter.done) return [];
+  if (!state.filter.products) return [];
   var urls = state.filter.products.map(function (p) { return p.url; });
   var limit = Number(state.input && state.input.checkLimit) || 0;
   if (limit > 0) urls = urls.slice(0, limit);
@@ -1495,8 +1605,12 @@ async function runSingleStage(t, stageName) {
         saveThreadState(t);
       }
     } else if (stageName === 'check') {
+      // "↻ Check tiếp" chỉ check link chưa có kết quả: xóa dấu link mới
+      // của check nền để không tự kích hoạt vòng check lại link không đạt.
+      if (t._incCheck) { t._incCheck.checkedNew = 0; t._incCheck.netFailStop = false; t._incCheck.netFail = 0; }
+      state.check.recheckArmed = false;
       state.runningStage = 'check'; saveThreadState(t);
-      await stageCheck(t);
+      await stageCheck(t, { fromCheckTiep: true });
       if (t.stopRequested && !state.check.done) throw { stopped: true };
       finishSession(t);
     }
@@ -4009,6 +4123,7 @@ function readBody(req) {
 }
 
 function resetThread(t) {
+  if (t._incCheck) { t._incCheck.gen++; t._incCheck.queue.length = 0; t._incCheck.checkedNew = 0; t._incCheck.netFail = 0; t._incCheck.netFailStop = false; }
   t.state = emptyState();
   saveThreadState(t);
   try { if (fs.existsSync(rawFileFor(t.id))) fs.unlinkSync(rawFileFor(t.id)); } catch (e) {}
@@ -4711,6 +4826,7 @@ var server = http.createServer(async function (req, res) {
       var productType = ['Nội địa', 'Ngoài nước (CB)', 'Cả hai'].indexOf(b.productType) !== -1 ? b.productType : 'Cả hai';
       var checkConc = Number(b.checkConcurrency);
       var crawlConc = Number(b.crawlConcurrency);
+      if (t._incCheck) { t._incCheck.gen++; t._incCheck.queue.length = 0; t._incCheck.checkedNew = 0; t._incCheck.netFail = 0; t._incCheck.netFailStop = false; }
       t.state = emptyState();
       var nowRun = new Date().toISOString();
       t.state.createdAt = nowRun;
