@@ -51,6 +51,11 @@
   .btn-export { background: #1e9e62; }
   .btn-reset { background: #333d4d; color: #dbe2ec; }
   .btn-small { padding: 6px 12px; font-size: 13px; }
+  .cluster-cols { display: grid; grid-template-columns: 430px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .cluster-left, .cluster-right { min-width: 0; }
+  .cluster-left .grid5 { grid-template-columns: 1fr 1fr; }
+  .cluster-right .stages { margin-top: 0; }
+  @media (max-width: 1100px) { .cluster-cols { grid-template-columns: 1fr; } }
   .stages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 14px; }
   @media (max-width: 1500px) { .stages { grid-template-columns: 1fr 1fr; } }
   .stage { border: 1.5px solid #2d3646; border-radius: 10px; padding: 12px; min-height: 96px; background: #171c25; }
@@ -678,6 +683,7 @@ var clusterList = [];
 var tempCounter = 0;
 
 var CLUSTER_HTML =
+  '<div class="cluster-cols"><div class="cluster-left">' +
   '<div class="thread-head-main">' +
     '<h2 class="thread-name">Luồng</h2>' +
     '<button type="button" class="btn-del" title="Xóa luồng này">× Xóa luồng</button>' +
@@ -732,6 +738,8 @@ var CLUSTER_HTML =
     '<button class="btn-stop f-stop" type="button" style="display:none">⏸ Dừng</button>' +
     '<button class="btn-reset f-reset" type="button">Làm mới (xóa phiên)</button>' +
   '</div>' +
+  '</div><div class="cluster-right">' +
+  '<div class="sec-head" style="margin-top:0">Tiến độ</div>' +
   '<div class="err-box f-err"></div>' +
   '<div class="stages">' +
     '<div class="stage st-wait" data-stage="crawl"><div class="t">① Cào<span class="badge b-wait">Chờ</span></div><div class="d">Chưa chạy.</div>' +
@@ -754,7 +762,7 @@ var CLUSTER_HTML =
   '<div class="tbl-wrap"><table><thead><tr>' +
     '<th>name</th><th>url</th><th>historical_sold</th><th>product_type</th><th>commission_amount</th>' +
     '<th>image_count</th><th>first_image</th><th>title</th><th>description</th><th>ghi_chu</th>' +
-  '</tr></thead><tbody class="f-tbody"><tr><td colspan="10" class="muted">Chưa có dữ liệu — nhập từ khóa trong trang này rồi bấm Chạy.</td></tr></tbody></table></div>';
+  '</tr></thead><tbody class="f-tbody"><tr><td colspan="10" class="muted">Chưa có dữ liệu — nhập từ khóa trong trang này rồi bấm Chạy.</td></tr></tbody></table></div></div></div>';
 
 function clusterName(c) {
   var i = clusterList.indexOf(c);

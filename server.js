@@ -1477,11 +1477,29 @@ function countCheckedInSet(state) {
   return { checked: checked, pass: pass, total: urls.length };
 }
 
+// Phiên còn nợ vòng tự check lại link không đạt không: dấu recheckArmed
+// đang bật (lượt này đã check link mới, kể cả check nền theo từ khóa) VÀ
+// còn từ 10 link không đạt chưa hết trần 5 lần check lại — đúng điều kiện
+// stageCheck sẽ chạy vòng check lại. Trả số link không đạt còn check lại
+// được (0 nếu không nợ).
+function recheckDebtCount(state) {
+  if (!state.check.recheckArmed) return 0;
+  var failed = effectiveCheckUrls(state).filter(function (u) {
+    var r = state.check.results[u];
+    return r && r.ghi_chu !== 'Đạt' && (Number(r.recheck_count) || 0) < 5;
+  });
+  return failed.length >= 10 ? failed.length : 0;
+}
+
 // Đồng bộ cờ check.done theo độ bao phủ của tập hiện tại: check chỉ "done"
-// khi MỌI link trong tập hiệu lực đều đã có kết quả. Trả true nếu done.
+// khi MỌI link trong tập hiệu lực đều đã có kết quả VÀ không còn nợ vòng
+// tự check lại. Thiếu vế sau thì "▶ Lọc luôn"/"↻ Lọc lại" chốt Hoàn tất
+// ngay khi check nền đã check hết link (cào lỗi/dừng giữa chừng), vòng
+// check lại link không đạt không bao giờ chạy dù dấu còn nợ đang bật.
+// Trả true nếu done.
 function syncCheckCompletion(t) {
   var c = countCheckedInSet(t.state);
-  t.state.check.done = (t.state.filter.done && c.checked >= c.total);
+  t.state.check.done = (t.state.filter.done && c.checked >= c.total && !recheckDebtCount(t.state));
   return t.state.check.done;
 }
 
@@ -1601,7 +1619,12 @@ async function runSingleStage(t, stageName) {
         state.finishedAt = null;
         state.stage = 'stopped';
         var cc = countCheckedInSet(state);
-        addLog(t, 'Lọc lại xong: ' + state.filter.products.length + ' SP qua lọc — đã có kết quả check ' + cc.checked + '/' + cc.total + ' link (giữ nguyên, không check lại), còn ' + (cc.total - cc.checked) + ' link chưa check. Bấm "↻ Check tiếp" trong thẻ Check ảnh hoặc "Chạy tiếp" để check nốt.');
+        var debt = recheckDebtCount(state);
+        if (cc.checked >= cc.total && debt) {
+          addLog(t, 'Lọc lại xong: ' + state.filter.products.length + ' SP qua lọc — mọi link đều đã có kết quả check, nhưng còn nợ vòng tự check lại ' + debt + ' link không đạt nên chưa chốt Hoàn tất. Bấm "Chạy tiếp" để chạy nốt vòng check lại (bấm "↻ Check tiếp" sẽ không kích hoạt check lại).');
+        } else {
+          addLog(t, 'Lọc lại xong: ' + state.filter.products.length + ' SP qua lọc — đã có kết quả check ' + cc.checked + '/' + cc.total + ' link (giữ nguyên, không check lại), còn ' + (cc.total - cc.checked) + ' link chưa check. Bấm "↻ Check tiếp" trong thẻ Check ảnh hoặc "Chạy tiếp" để check nốt.');
+        }
         saveThreadState(t);
       }
     } else if (stageName === 'check') {
