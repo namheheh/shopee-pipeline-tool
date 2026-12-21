@@ -6,7 +6,7 @@
 <title>Shopee Pipeline Demo — Mỗi luồng 1 trang</title>
 <style>
   * { box-sizing: border-box; }
-  body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; margin: 0; background: #14181f; color: #e8ebef; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; margin: 0; background: #0e1117; color: #e8ebef; }
   .wrap { width: 100%; max-width: 1920px; margin: 0 auto; padding: 24px clamp(16px, 2.5vw, 40px) 56px; }
   h1 { font-size: clamp(20px, 1.2vw + 12px, 28px); margin: 2px 0 4px; }
   .sub { color: #9aa5b3; font-size: 13.5px; margin-bottom: 16px; }
@@ -52,9 +52,11 @@
   .btn-reset { background: #333d4d; color: #dbe2ec; }
   .btn-small { padding: 6px 12px; font-size: 13px; }
   .cluster-cols { display: grid; grid-template-columns: 430px minmax(0, 1fr); gap: 16px; align-items: start; }
-  .cluster-left, .cluster-right { min-width: 0; }
+  .cluster-left, .cluster-right { min-width: 0; background: #171b24; border: 1px solid #262d3a; border-radius: 14px; padding: 16px; }
+  .cluster-left label { color: #9aa5b3; font-weight: 500; }
+  .cluster-left textarea, .cluster-left input, .cluster-left select { background: #10131a; border-color: #2a3242; border-radius: 9px; }
+  .cluster-right .log-box { background: #0b0e13; }
   .cluster-left .grid5 { grid-template-columns: 1fr 1fr; }
-  .cluster-left .grid5 > div:last-child { grid-column: 1 / -1; }
   /* Cot trai hep 430px: hang Tu dong cu 90+140+260+gaps=510px tran 106px
      ra khoi khoi (rong trong 404px) de len cot Tien do. Dua nut xuong
      hang rieng keo het be ngang, hai o so thang hang tren. */
@@ -138,7 +140,7 @@
   .btn-del { background: #333d4d; color: #f3c1bb; padding: 5px 13px; font-size: 13px; border-radius: 6px; }
   .btn-del:disabled { opacity: .35; cursor: not-allowed; }
   /* Khu vực thông báo chung — nằm trong khối sticky, thấy được từ MỌI tab */
-  .sticky-top { position: sticky; top: 0; z-index: 50; background: #14181f; padding-top: 4px; }
+  .sticky-top { position: sticky; top: 0; z-index: 50; background: #0e1117; padding-top: 4px; }
   #globalAlerts { display: none; }
   #globalAlerts .ga-key { background: #4a130d; border: 1.5px solid #d92d20; color: #ffd9d4; border-radius: 10px; padding: 12px 15px; font-size: 14px; line-height: 1.55; margin-bottom: 8px; }
   #globalAlerts .ga-line { background: #33270e; border: 1px solid #8a6a1f; color: #f3d9a4; border-radius: 8px; padding: 8px 13px; font-size: 13.5px; line-height: 1.5; margin-bottom: 6px; cursor: pointer; }
@@ -402,13 +404,15 @@
 <div id="kwPreviewModal" style="display:none; position:fixed; inset:0; z-index:300; background:rgba(0,0,0,.62); align-items:center; justify-content:center; padding:16px">
   <div style="background:#1d232e; border:1px solid #3a4557; border-radius:12px; max-width:640px; width:100%; max-height:84vh; overflow-y:auto; padding:16px; box-shadow:0 18px 50px rgba(0,0,0,.62)">
     <div style="display:flex; align-items:baseline; gap:8px">
-      <div style="font-size:15px; font-weight:700; flex:1">👁 Từ khóa tự động sẽ cào</div>
+      <div style="font-size:15px; font-weight:700; flex:1">Chạy tự động</div>
       <button type="button" class="mini-link" id="kwPreviewClose">✕ Đóng</button>
     </div>
-    <div class="muted" id="kwPreviewMeta" style="margin:6px 0 10px"></div>
-    <div class="chips" id="kwPreviewList"></div>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px">
+      <div><label>Số từ khóa</label><input id="autoModalCount" type="number" min="5" max="50" step="1" value="20"></div>
+      <div><label>Link final muốn lấy</label><input id="autoModalTarget" type="number" min="0" max="10000" step="1" value="500"></div>
+    </div>
     <div class="btns" style="margin-top:14px">
-      <button class="btn-run btn-small" id="kwPreviewInsert" type="button" style="flex:1">⚡ Tạo từ khóa tự động</button>
+      <button class="btn-run btn-small" id="kwPreviewInsert" type="button" style="flex:1">Chạy</button>
       <button class="btn-reset btn-small" id="kwPreviewCancel" type="button">Bỏ qua</button>
     </div>
   </div>
@@ -701,15 +705,9 @@ var CLUSTER_HTML =
     '<label>Cookie <span class="muted f-cookie-status" style="font-weight:400">— chưa lưu cookie trên máy này.</span></label>' +
     '<textarea class="f-cookie" rows="5" placeholder="Dán cookie Shopee (nhiều nick: mỗi dòng 1 cookie) — có proxy thì viết: cookie | host:port:user:pass"></textarea>' +
   '</div>' +
-  '<div class="grid-cookie">' +
-    '<div>' +
-      '<label>Số trang</label>' +
-      '<select class="f-maxProducts">' +
-        '<option value="24">Trang 1</option><option value="72" selected>Trang 3</option><option value="120">Trang 5</option><option value="240">Trang 10</option>' +
-        '' +
-      '</select>' +
-    '</div>' +
-    '<button class="btn-resume btn-small f-check-cookie" type="button" title="Tốn 1 lượt cào nhỏ">🍪 Kiểm tra cookie</button>' +
+  '<div style="display:flex; gap:10px">' +
+    '<button class="btn-resume btn-small f-check-cookie" type="button" style="flex:1" title="Tốn 1 lượt cào nhỏ">🍪 Kiểm tra cookie</button>' +
+    '<button class="btn-run btn-small f-kw-preview" type="button" style="flex:1" title="Mở popup chọn số từ khóa và số link final muốn lấy rồi chạy">Chạy tự động</button>' +
   '</div>' +
   '<div class="ck-result f-ck-result"></div>' +
   '<div style="display:flex; align-items:baseline; gap:8px; flex-wrap:wrap">' +
@@ -722,7 +720,10 @@ var CLUSTER_HTML =
     '<input class="f-auto-topic" type="hidden" value="">' +
     '<input class="f-auto-count" type="hidden" value="20">' +
     '<input class="f-auto-target" type="hidden" value="500">' +
-    '<button class="btn-run f-kw-preview" type="button" style="width:100%" title="Muse tự tạo từ khóa rồi tự lặp cào → lọc → check tới khi đủ 500 link final, tối đa 10 vòng">⚡ Tự động</button>' +
+    '<div style="display:flex; gap:10px">' +
+      '<button class="btn-run f-run" type="button" style="flex:1" title="Chạy phần từ khóa gõ tay ở ô trên">▶ Chạy</button>' +
+      '<button class="btn-reset f-reset" type="button" style="flex:1">Làm mới (xóa phiên)</button>' +
+    '</div>' +
     '<div class="muted f-kw-auto-msg" style="margin-top:5px"></div>' +
   '</div>' +
   '<div class="grid5">' +
@@ -731,12 +732,13 @@ var CLUSTER_HTML =
     '<div><label>Loại sản phẩm</label><select class="f-productType"><option>Nội địa</option><option>Ngoài nước (CB)</option><option>Cả hai</option></select></div>' +
     '<div><label>Cào song song</label><select class="f-crawlConcurrency"><option value="1" selected>1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></div>' +
     '<div><label>Check song song</label><input class="f-checkConcurrency" type="number" min="1" max="50" step="1" value="50"></div>' +
+    '<div><label>Số trang</label><select class="f-maxProducts">' +
+      '<option value="24">Trang 1</option><option value="72" selected>Trang 3</option><option value="120">Trang 5</option><option value="240">Trang 10</option>' +
+    '</select></div>' +
   '</div>' +
   '<div class="btns">' +
-    '<button class="btn-run f-run" type="button">▶ Chạy</button>' +
     '<button class="btn-resume f-resume" type="button" style="display:none">⏩ Chạy tiếp</button>' +
     '<button class="btn-stop f-stop" type="button" style="display:none">⏸ Dừng</button>' +
-    '<button class="btn-reset f-reset" type="button">Làm mới (xóa phiên)</button>' +
   '</div>' +
   '</div><div class="cluster-right">' +
   '<div class="sec-head" style="margin-top:0">Tiến độ</div>' +
@@ -949,7 +951,10 @@ function buildCluster(meta) {
       return;
     }
     persistSettings(c);
-    enqueuePreviewKw(c);
+    previewCluster = c;
+    if (c.els.autoCount) $('autoModalCount').value = c.els.autoCount.value || 20;
+    if (c.els.autoTarget) $('autoModalTarget').value = c.els.autoTarget.value || 500;
+    $('kwPreviewModal').style.display = 'flex';
   };
   updateKwCount(c);
 
@@ -1577,7 +1582,7 @@ function renderThread(c, ps) {
   c._prevLoopRunning = loopRunning;
   c._prevFinishedAt = ps.finishedAt || null;
   // Tiến độ vòng lặp ⚡ Tự động + nút thành nút dừng khi đang chạy
-  if (c.els.kwPreview) c.els.kwPreview.textContent = loopRunning ? '⏹ Dừng tự động' : '⚡ Tự động';
+  if (c.els.kwPreview) c.els.kwPreview.textContent = loopRunning ? '⏹ Dừng tự động' : 'Chạy tự động';
   if (ps.autoLoop && c.els.kwAutoMsg) {
     var al = ps.autoLoop;
     if (al.status === 'running') {
@@ -2893,7 +2898,15 @@ function startAutoWithKws(c, kwsIn) {
       (cut ? ', cắt ' + cut + ' từ vượt quá 20' : '') + ').</span>';
   }
 }
-$('kwPreviewInsert').onclick = function () { closeKwPreview(); startAutoWithKws(previewCluster, previewKws); };
+$('kwPreviewInsert').onclick = function () {
+  var c = previewCluster;
+  closeKwPreview();
+  if (!c) return;
+  if (c.els.autoCount) c.els.autoCount.value = $('autoModalCount').value;
+  if (c.els.autoTarget) c.els.autoTarget.value = $('autoModalTarget').value;
+  persistSettings(c);
+  enqueuePreviewKw(c);
+};
 
 function updateAutoStatus(st, hist) {
   if (!autoJobs.length) return;
