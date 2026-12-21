@@ -1482,7 +1482,7 @@ function renderThread(c, ps) {
   // Hoàn tất — khoảng thời gian của phiên (bắt đầu -> hoàn tất + tổng thời
   // gian) + 1 dòng đếm SP. Phiên cũ thiếu startedAt: chỉ hiện giờ hoàn tất
   // như trước, không bịa số.
-  var dDone = 'Nút tải file Excel cuối nằm ngay trong thẻ này — bật khi có sản phẩm ĐẠT check ảnh trong tập hiện tại.';
+  var dDone = '';
   if (s.done === 'done') {
     var finMs = ps.finishedAt ? new Date(ps.finishedAt).getTime()
       : (ps.updatedAt ? new Date(ps.updatedAt).getTime() : null);
