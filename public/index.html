@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shopee Pipeline Demo — Mỗi luồng 1 trang</title>
+<title>Shopee Hoa Hồng SG</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; margin: 0; background: #0e1117; color: #e8ebef; }
@@ -279,8 +279,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>🛒 Shopee Pipeline Demo — Đa luồng</h1>
-  <div class="sub">Mỗi <b>Luồng</b> là 1 phiên chạy độc lập (cookie riêng, từ khóa riêng, ngưỡng lọc riêng) và có <b>trang riêng</b> — bấm vào tab của luồng để mở trang của nó: tự cào → tự lọc 3 tầng → tự check ảnh → tải file. Các luồng chạy đồng thời được, chuyển tab không làm gián đoạn luồng đang chạy. API key dùng chung cho mọi luồng.</div>
+  <h1 style="display:flex; align-items:center; gap:12px; flex-wrap:wrap">Shopee Hoa Hồng <span style="background:#ee4d2d; color:#fff; font-size:14px; font-weight:700; padding:3px 9px; border-radius:7px">SG</span> <span style="font-size:15px; font-weight:400; color:#9aa5b3">Từ khóa → API viet69 (shopee.sg + % hoa hồng) → ảnh + mô tả → Excel</span></h1>
 
   <!-- Khối dính trên cùng: thông báo chung + thanh tab — thấy được từ MỌI tab -->
   <div class="sticky-top">
@@ -702,8 +701,8 @@ var CLUSTER_HTML =
     '<button type="button" class="btn-del" title="Xóa luồng này">× Xóa luồng</button>' +
   '</div>' +
   '<div class="cookie-row">' +
-    '<label>Cookie <span class="muted f-cookie-status" style="font-weight:400">— chưa lưu cookie trên máy này.</span></label>' +
-    '<textarea class="f-cookie" rows="5" placeholder="Dán cookie Shopee (nhiều nick: mỗi dòng 1 cookie) — có proxy thì viết: cookie | host:port:user:pass"></textarea>' +
+    '<label>Cookie <span class="muted f-cookie-status" style="font-weight:400"></span></label>' +
+    '<textarea class="f-cookie" rows="5" placeholder="cookie | proxy (mỗi dòng 1 cookie)"></textarea>' +
   '</div>' +
   '<div style="display:flex; gap:10px">' +
     '<button class="btn-resume btn-small f-check-cookie" type="button" style="flex:1" title="Tốn 1 lượt cào nhỏ">🍪 Kiểm tra cookie</button>' +
@@ -715,15 +714,11 @@ var CLUSTER_HTML =
     '<span class="muted f-kw-count">0/20 từ khóa</span>' +
     '<button type="button" class="mini-link f-kw-clear" title="Xóa hết từ khóa trong ô này">✕ Xóa hết</button>' +
   '</div>' +
-  '<textarea class="f-keywords" rows="2" placeholder="mỗi dòng 1 từ khóa" style="margin-top:5px"></textarea>' +
+  '<textarea class="f-keywords" rows="5" placeholder="phone case\nskincare\nbaby toys" style="margin-top:5px"></textarea>' +
   '<div style="margin-top:8px">' +
     '<input class="f-auto-topic" type="hidden" value="">' +
     '<input class="f-auto-count" type="hidden" value="20">' +
     '<input class="f-auto-target" type="hidden" value="500">' +
-    '<div style="display:flex; gap:10px">' +
-      '<button class="btn-run f-run" type="button" style="flex:1" title="Chạy phần từ khóa gõ tay ở ô trên">▶ Chạy</button>' +
-      '<button class="btn-reset f-reset" type="button" style="flex:1">Làm mới (xóa phiên)</button>' +
-    '</div>' +
     '<div class="muted f-kw-auto-msg" style="margin-top:5px"></div>' +
   '</div>' +
   '<div class="grid5">' +
@@ -736,35 +731,38 @@ var CLUSTER_HTML =
       '<option value="24">Trang 1</option><option value="72" selected>Trang 3</option><option value="120">Trang 5</option><option value="240">Trang 10</option>' +
     '</select></div>' +
   '</div>' +
+  '<div style="display:flex; gap:10px; margin-top:12px">' +
+    '<button class="btn-run f-run" type="button" style="flex:1" title="Chạy phần từ khóa gõ tay ở ô trên">▶ Chạy</button>' +
+    '<button class="btn-reset f-reset" type="button" style="flex:1">Làm mới (xóa phiên)</button>' +
+  '</div>' +
   '<div class="btns">' +
     '<button class="btn-resume f-resume" type="button" style="display:none">⏩ Chạy tiếp</button>' +
     '<button class="btn-stop f-stop" type="button" style="display:none">⏸ Dừng</button>' +
   '</div>' +
   '</div><div class="cluster-right">' +
-  '<div class="sec-head" style="margin-top:0">Tiến độ</div>' +
   '<div class="err-box f-err"></div>' +
   '<div class="stages">' +
-    '<div class="stage st-wait" data-stage="crawl"><div class="t">① Cào<span class="badge b-wait">Chờ</span></div><div class="d">Chưa chạy.</div>' +
+    '<div class="stage st-wait" data-stage="crawl"><div class="t">① Cào<span class="badge b-wait">Chờ</span></div><div class="d"></div>' +
       '<div class="stage-actions"><button class="btn-reset btn-small f-rerun-crawl" type="button" title="Chỉ cào những từ khóa CHƯA cào (kể cả từ mới thêm trong ô nhập) — từ đã cào xong giữ nguyên kết quả, không cào lại từ đầu">↻ Cào phần còn thiếu</button>' +
         '<button class="btn-run btn-small f-filter-partial" type="button" style="display:none" title="Bỏ qua phần cào còn thiếu/lỗi, dùng luôn sản phẩm đã lấy được để lọc 3 tầng rồi check ảnh tới file cuối">▶ Lọc luôn</button>' +
       '<button class="btn-stop btn-small f-stop-crawl" type="button" style="display:none">⏹ Dừng</button></div></div>' +
-    '<div class="stage st-wait" data-stage="filter"><div class="t">② Lọc 3 tầng<span class="badge b-wait">Chờ</span></div><div class="d">Đã bán → Hoa hồng → Loại sản phẩm (AND).</div>' +
+    '<div class="stage st-wait" data-stage="filter"><div class="t">② Lọc 3 tầng<span class="badge b-wait">Chờ</span></div><div class="d"></div>' +
       '<div class="stage-actions"><button class="btn-reset btn-small f-rerun-filter" type="button" title="Lọc lại từ dữ liệu cào đã lưu bằng ngưỡng hiện tại — không gọi API cào">↻ Lọc lại</button>' +
       '<button class="btn-stop btn-small f-stop-filter" type="button" style="display:none">⏹ Dừng</button></div></div>' +
-    '<div class="stage st-wait" data-stage="check"><div class="t">③ Check ảnh<span class="badge b-wait">Chờ</span></div><div class="d">Đạt (mức C): có ≥ 1 ảnh và có mô tả sản phẩm.</div>' +
+    '<div class="stage st-wait" data-stage="check"><div class="t">③ Check ảnh<span class="badge b-wait">Chờ</span></div><div class="d"></div>' +
       '<div class="stage-actions"><button class="btn-reset btn-small f-rerun-check" type="button" title="Chỉ check các link chưa có kết quả">↻ Check tiếp</button>' +
       '<button class="btn-stop btn-small f-stop-check" type="button" style="display:none">⏹ Dừng</button></div></div>' +
-    '<div class="stage st-wait" data-stage="done"><div class="t">④ Hoàn tất<span class="badge b-wait">Chờ</span></div><div class="d">Nút tải file Excel cuối nằm ngay trong thẻ này.</div>' +
-      '<div class="stage-actions"><button class="btn-export btn-small f-exp-final" type="button" disabled>⬇ Tải file Excel cuối (6 cột)</button></div></div>' +
+    '<div class="stage st-wait" data-stage="done"><div class="t">④ Hoàn tất<span class="badge b-wait">Chờ</span></div><div class="d"></div>' +
+      '<div class="stage-actions"><button class="btn-export btn-small f-exp-final" type="button" disabled>⬇ Tải Excel cuối</button></div></div>' +
   '</div>' +
-  '<div class="log-box f-log">Chưa có nhật ký.</div>' +
+  '<div class="log-box f-log"></div>' +
   '<div class="btns">' +
     '<span class="muted f-rowcount"></span>' +
   '</div>' +
   '<div class="tbl-wrap"><table><thead><tr>' +
     '<th>name</th><th>url</th><th>historical_sold</th><th>product_type</th><th>commission_amount</th>' +
     '<th>image_count</th><th>first_image</th><th>title</th><th>description</th><th>ghi_chu</th>' +
-  '</tr></thead><tbody class="f-tbody"><tr><td colspan="10" class="muted">Chưa có dữ liệu — nhập từ khóa trong trang này rồi bấm Chạy.</td></tr></tbody></table></div></div></div>';
+  '</tr></thead><tbody class="f-tbody"><tr><td colspan="10" class="muted">Chưa có dữ liệu.</td></tr></tbody></table></div></div></div>';
 
 function clusterName(c) {
   var i = clusterList.indexOf(c);
@@ -1470,7 +1468,7 @@ function renderThread(c, ps) {
   if (ps.check.total > 0 || ps.check.checked > 0) {
     dCheck = '<div class="kv">Đã check: <b>' + ps.check.checked + '/' + ps.check.total + '</b> link · Đạt: <b>' +
       ps.check.pass + '</b> · Không đạt: <b>' + (ps.check.checked - ps.check.pass) + '</b></div>' +
-      '<div class="note-line">Đạt (mức C): có ≥ 1 ảnh và có mô tả sản phẩm.</div>';
+      '<div class="note-line"></div>';
     var detK = 'Kết quả từng link được lưu xuống đĩa ngay khi check xong — chạy tiếp sẽ không check lại link đã xong.';
     if (ps.input && ps.input.checkConcurrency) detK += ' Số luồng check song song: ' + clampConc(ps.input.checkConcurrency) + '.';
     if (ps.input && ps.input.crawlConcurrency) detK += ' Từ khóa cào song song: ' + clampCrawlConc(ps.input.crawlConcurrency) + '.';
@@ -1527,7 +1525,7 @@ function renderThread(c, ps) {
     if (ltBtn) ltBtn.onclick = function () { c.logExpanded = !c.logExpanded; refresh(); };
     if (c.root.classList.contains('active')) c.els.log.scrollTop = c.els.log.scrollHeight;
   } else {
-    c.els.log.textContent = 'Chưa có nhật ký.';
+    c.els.log.textContent = '';
   }
 
   // Gắn listener nhớ trạng thái mở/đóng của các mục "Xem chi tiết"
@@ -1620,7 +1618,7 @@ function renderThread(c, ps) {
   var rows = ps.rows || [];
   c.els.rowcount.textContent = rows.length ? '(' + rows.length + ' sản phẩm qua lọc)' : '';
   if (!rows.length) {
-    c.els.tbody.innerHTML = '<tr><td colspan="10" class="muted">Chưa có dữ liệu — nhập từ khóa trong trang này rồi bấm Chạy.</td></tr>';
+    c.els.tbody.innerHTML = '<tr><td colspan="10" class="muted">Chưa có dữ liệu.</td></tr>';
     return;
   }
   c.els.tbody.innerHTML = rows.map(function (r) {
