@@ -54,9 +54,14 @@
   .cluster-cols { display: grid; grid-template-columns: 430px minmax(0, 1fr); gap: 16px; align-items: start; }
   .cluster-left, .cluster-right { min-width: 0; background: #171b24; border: 1px solid #262d3a; border-radius: 14px; padding: 16px; }
   .cluster-left label { color: #9aa5b3; font-weight: 500; }
+  .cluster-left .cookie-row { margin-bottom: 12px; }
+  .cluster-left .f-ck-result:not(:empty) { margin-top: 8px; }
+  .cluster-left .grid5 { margin-top: 14px; row-gap: 14px; }
   .cluster-left textarea, .cluster-left input, .cluster-left select { background: #10131a; border-color: #2a3242; border-radius: 9px; }
   .cluster-right .log-box { background: #0b0e13; }
-  .cluster-left .grid5 { grid-template-columns: 1fr 1fr; }
+  .cluster-left .grid5 { grid-template-columns: 1fr 1fr; margin-top: 10px; }
+  .cluster-left .f-check-cookie, .cluster-left .f-kw-preview, .cluster-left .f-run, .cluster-left .f-reset, .cluster-left .f-resume, .cluster-left .f-stop { height: 38px; min-height: 38px; max-height: 38px; box-sizing: border-box; }
+  .cluster-left .f-check-cookie, .cluster-left .f-kw-preview { font-size: 14px; }
   /* Cot trai hep 430px: hang Tu dong cu 90+140+260+gaps=510px tran 106px
      ra khoi khoi (rong trong 404px) de len cot Tien do. Dua nut xuong
      hang rieng keo het be ngang, hai o so thang hang tren. */
@@ -145,7 +150,8 @@
   #globalAlerts .ga-key { background: #4a130d; border: 1.5px solid #d92d20; color: #ffd9d4; border-radius: 10px; padding: 12px 15px; font-size: 14px; line-height: 1.55; margin-bottom: 8px; }
   #globalAlerts .ga-line { background: #33270e; border: 1px solid #8a6a1f; color: #f3d9a4; border-radius: 8px; padding: 8px 13px; font-size: 13.5px; line-height: 1.5; margin-bottom: 6px; cursor: pointer; }
   #globalAlerts .ga-line:hover { border-color: #f0a020; }
-  .ck-result { font-size: 13px; line-height: 1.55; margin-top: 7px; min-height: 18px; }
+  .ck-result { font-size: 13px; line-height: 1.55; margin-top: 7px; }
+  .ck-result:empty, .f-kw-auto-msg:empty { display: none; }
   /* Mục thu gọn "Cài đặt nâng cao" (khối Cập nhật GitHub) */
   .adv-settings { border: 1px solid #2d3646; border-radius: 10px; background: #141a23; margin-top: 14px; }
   .adv-settings > summary { cursor: pointer; padding: 9px 12px; font-size: 13px; font-weight: 700; color: #cfd6df; list-style: none; }
@@ -704,18 +710,18 @@ var CLUSTER_HTML =
     '<label>Cookie <span class="muted f-cookie-status" style="font-weight:400"></span></label>' +
     '<textarea class="f-cookie" rows="5" placeholder="cookie | proxy (mỗi dòng 1 cookie)"></textarea>' +
   '</div>' +
-  '<div style="display:flex; gap:10px">' +
+  '<div style="display:flex; gap:10px; margin-top:8px">' +
     '<button class="btn-resume btn-small f-check-cookie" type="button" style="flex:1" title="Tốn 1 lượt cào nhỏ">🍪 Kiểm tra cookie</button>' +
     '<button class="btn-run btn-small f-kw-preview" type="button" style="flex:1" title="Mở popup chọn số từ khóa và số link final muốn lấy rồi chạy">Chạy tự động</button>' +
   '</div>' +
   '<div class="ck-result f-ck-result"></div>' +
-  '<div style="display:flex; align-items:baseline; gap:8px; flex-wrap:wrap">' +
+  '<div style="display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; margin-top:12px">' +
     '<label style="margin:0">Từ khóa</label>' +
     '<span class="muted f-kw-count">0/20 từ khóa</span>' +
     '<button type="button" class="mini-link f-kw-clear" title="Xóa hết từ khóa trong ô này">✕ Xóa hết</button>' +
   '</div>' +
   '<textarea class="f-keywords" rows="5" placeholder="phone case\nskincare\nbaby toys" style="margin-top:5px"></textarea>' +
-  '<div style="margin-top:8px">' +
+  '<div>' +
     '<input class="f-auto-topic" type="hidden" value="">' +
     '<input class="f-auto-count" type="hidden" value="20">' +
     '<input class="f-auto-target" type="hidden" value="500">' +
@@ -735,7 +741,7 @@ var CLUSTER_HTML =
     '<button class="btn-run f-run" type="button" style="flex:1" title="Chạy phần từ khóa gõ tay ở ô trên">▶ Chạy</button>' +
     '<button class="btn-reset f-reset" type="button" style="flex:1">Làm mới (xóa phiên)</button>' +
   '</div>' +
-  '<div class="btns">' +
+  '<div class="btns f-run-btns" style="display:none">' +
     '<button class="btn-resume f-resume" type="button" style="display:none">⏩ Chạy tiếp</button>' +
     '<button class="btn-stop f-stop" type="button" style="display:none">⏸ Dừng</button>' +
   '</div>' +
@@ -886,6 +892,7 @@ function buildCluster(meta) {
       crawlConcurrency: q('.f-crawlConcurrency'),
       run: q('.f-run'),
       resume: q('.f-resume'),
+      runBtns: q('.f-run-btns'),
       stop: q('.f-stop'),
       reset: q('.f-reset'),
       rerunCrawl: q('.f-rerun-crawl'),
@@ -1559,6 +1566,7 @@ function renderThread(c, ps) {
   c.els.run.disabled = !!ps.running || loopRunning;
   c.els.resume.style.display = (!ps.running && !loopRunning && (ps.stage === 'error' || ps.stage === 'stopped' || (ps.stage === 'done' && ps.crawl && !ps.crawl.done))) ? '' : 'none';
   c.els.stop.style.display = ps.running ? '' : 'none';
+  if (c.els.runBtns) c.els.runBtns.style.display = (c.els.resume.style.display !== 'none' || c.els.stop.style.display !== 'none') ? '' : 'none';
   c.els.expFinal.disabled = !(ps.check && ps.check.pass > 0);
   // Hoàn tất xong tự tải file cuối về máy (1 lần cho mỗi lần hoàn tất,
   // chỉ khi trang đang mở — mở lại trang với phiên đã xong từ trước thì
